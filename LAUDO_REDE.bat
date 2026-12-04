@@ -24,7 +24,7 @@ set "AQUI=%~dp0"
 ::   Troque so este numero. Tudo abaixo se ajusta sozinho:
 ::   titulo, cabecalhos, telas e a checagem do GitHub.
 :: +=======================================================+
-set "VER=1086"
+set "VER=1087"
 set "VERSAO_LOCAL=%VER%"
 set "RAW_BASE=https://raw.githubusercontent.com/baratavaat-wq/Ronald/main/"
 set "URL_VERSAO=%RAW_BASE%versao.txt"
@@ -117,10 +117,12 @@ set "SPEEDARGS=--accept-license --accept-gdpr"
 
 :: +=======================================================+
 ::   ABA 8  -  FAST                        janela ROSA
+::   FAST_ATIVAR=sim volta a oferecer esta opcao ao tecnico.
 ::   MUDA  : INTERVALO = descanso apos o fim da rodada
 ::   MUDA  : NOME  = nome do .exe (aceita * curinga)
 ::   MUDA  : ARGS  = vazio = nenhum / -u = mede upload
 :: +=======================================================+
+set "FAST_ATIVAR=nao"
 set "INTERVALO_FAST=30"
 set "NOME_FAST=fast*windows_386*"
 set "FASTARGS="
@@ -800,7 +802,8 @@ echo  ABA3 Servidor     : %SERVIDOR%   ^(limite %LIMITE_SERVIDOR% ms^)
 echo  ABA4 Extra IPv4   : %TXT_EXTRA%
 echo  ABA5 IPv6         : %TXT_IPV6%
 echo  ABA6 Extra IPv6   : %TXT_EXTRA6%
-echo  ABA7 Speed: %INTERVALO_SPEED%s   ABA8 Fast: %INTERVALO_FAST%s   Voz: %VOZ_MODO%
+echo  ABA7 Speed: %INTERVALO_SPEED%s   Voz: %VOZ_MODO%
+if /i "%FAST_ATIVAR%"=="sim" echo  ABA8 Fast: %INTERVALO_FAST%s
 echo.
 
 (
@@ -896,9 +899,7 @@ goto CHECA_ALVO_IPV6
 
 echo  TESTES DE VELOCIDADE (opcionais)
 echo.
-echo  Recomendado escolher SOMENTE UM. O SPEEDTEST (Ookla) e o
-echo  mais indicado. Quando os dois forem escolhidos, as
-echo  rodadas serao executadas uma de cada vez.
+if /i "%FAST_ATIVAR%"=="sim" echo  Speedtest e Fast se revezam quando os dois sao escolhidos.
 echo.
 set "USAR_SPEED=N"
 choice /c SN /n /m "  Rodar SPEEDTEST (Ookla)? [S/N]: "
@@ -921,6 +922,7 @@ echo   Intervalo do SPEEDTEST: %INTERVALO_SPEED%s
 :FIM_INT_SPEED
 
 set "USAR_FAST=N"
+if /i not "%FAST_ATIVAR%"=="sim" goto FIM_DOIS
 choice /c SN /n /m "  Rodar FAST (Netflix)? [S/N]: "
 if errorlevel 2 (set "USAR_FAST=N") else (set "USAR_FAST=S")
 if /i "%USAR_FAST%"=="S" goto INT_FAST
@@ -983,7 +985,7 @@ echo   -----------------------------------------------------
 color 0A
 echo.
 echo   Mede download e upload falando com o servidor da
-echo   empresa. Nao usa Ookla nem Fast.
+echo   empresa.
 echo.
 choice /c SN /n /m "  Rodar o teste no servidor proprio? [S/N]: "
 if errorlevel 2 goto ABA9_PULOU
@@ -1264,7 +1266,7 @@ if /i "%USAR_FAST%"=="S" set "SRV_AVISO=1"
 if not defined SRV_AVISO goto FIM_ABA9
 color 0E
 echo.
-echo   [ATENCAO] ABA 9 junto com Speedtest/Fast: o servidor proprio
+echo   [ATENCAO] ABA 9 junto com outro teste: o servidor proprio
 echo   tambem gera trafego e pode afetar a comparacao de latencia.
 color 0A
 
@@ -1283,6 +1285,7 @@ call :LOCALIZAR SPEEDEXE "%NOME_SPEED%"
 if defined SPEEDEXE set "SPEED_MOTIVO=executavel localizado, mas processo sem log"
 if defined SPEEDEXE (echo   ^> speedtest: %SPEEDEXE%) else (echo   [AVISO] Speedtest nao localizado. Coloque o executavel junto do BAT para usa-lo.)
 :PULA_SPEED
+if /i not "%FAST_ATIVAR%"=="sim" goto PULA_FAST
 if /i not "%USAR_FAST%"=="S" goto PULA_FAST
 echo Localizando o Fast...
 set "FAST_MOTIVO=executavel nao localizado"
@@ -1291,7 +1294,7 @@ if defined FASTEXE set "FAST_MOTIVO=executavel localizado, mas processo sem log"
 if defined FASTEXE (echo   ^> fast     : %FASTEXE%) else (echo   [AVISO] Fast nao localizado. Coloque o executavel junto do BAT para usa-lo.)
 :PULA_FAST
 if /i "%USAR_SPEED%"=="N" echo   SPEEDTEST: nao sera executado (escolha do tecnico).
-if /i "%USAR_FAST%"=="N" echo   FAST: nao sera executado (escolha do tecnico).
+if /i "%FAST_ATIVAR%"=="sim" if /i "%USAR_FAST%"=="N" echo   FAST: nao sera executado (escolha do tecnico).
 :: marca que havera saturacao proposital do link durante a coleta
 set "SATURA=N"
 :: so conta como saturacao se o programa foi realmente encontrado
@@ -1662,7 +1665,7 @@ if defined SPEEDEXE (
   )
   start "LAUDO_SPEED" cmd /d /c call "!speed_BAT!"
 )
-if defined FASTEXE (
+if /i "%FAST_ATIVAR%"=="sim" if defined FASTEXE (
   set "fast_BAT=%TEMP%\fast_loop_%STAMP%_%RANDOM%.bat"
   > "!fast_BAT!" (
     echo @echo off
@@ -2037,7 +2040,11 @@ echo function Display($v,[string]$unit){if($null -eq $v){'nao medido'}else{([dou
 echo $rows=New-Object Collections.ArrayList >>"%PMET%"
 echo $summary=New-Object Collections.ArrayList >>"%PMET%"
 echo [void]$summary.Add('VELOCIDADE - RESULTADOS GRAVADOS') >>"%PMET%"
-echo foreach($source in @(@('OOKLA','speedlog.txt','SPEEDTEST',$env:SPEED_MOTIVO),@('FAST','fastlog.txt','FAST',$env:FAST_MOTIVO))){ >>"%PMET%"
+echo $sources = ,@('OOKLA','speedlog.txt','SPEEDTEST',$env:SPEED_MOTIVO) >>"%PMET%"
+echo if ($env:FAST_ATIVAR -eq 'sim' -or (Test-Path -LiteralPath (Join-Path $Pasta 'fastlog.txt'))) { >>"%PMET%"
+echo     $sources += ,@('FAST','fastlog.txt','FAST',$env:FAST_MOTIVO) >>"%PMET%"
+echo } >>"%PMET%"
+echo foreach($source in $sources){ >>"%PMET%"
 echo     $path=Join-Path $Pasta $source[1] >>"%PMET%"
 echo     if(-not (Test-Path -LiteralPath $path)){ >>"%PMET%"
 echo         $reason = if ($source[3]) { $source[3] } else { 'sem log de execucao' } >>"%PMET%"
@@ -2384,10 +2391,10 @@ echo $tg += "Cliente: " + $cli >>"%PFALA%"
 echo $tg += "O.S.: " + $os >>"%PFALA%"
 echo $tg += "Perfil de perda: " + $perfilNome >>"%PFALA%"
 echo $tg += $perfilNota >>"%PFALA%"
-echo if ($satur -eq 'S') { $tg += "OBS METODO: [SAT] marca Speedtest/Fast ativo. Ping medio/maximo e jitter gerais usam amostras fora de [SAT]; perda total inclui os dois periodos. Consulte SOB CARGA no ZIP. [SAT] nao descarta falha nem confirma defeito na ONU." } >>"%PFALA%"
+echo if ($satur -eq 'S') { $tg += "OBS METODO: [SAT] marca teste de velocidade ativo. Ping medio/maximo e jitter gerais usam amostras fora de [SAT]; perda total inclui os dois periodos. Consulte SOB CARGA no ZIP. [SAT] nao descarta falha nem confirma defeito na ONU." } >>"%PFALA%"
 echo if ($satur -eq 'S' -and $conx -match '2\.4') { $tg += "OBS BANDA: Wi-Fi 2.4 GHz pode sofrer disputa do meio durante o teste. A origem da piora nao foi comprovada. Comparar em 5 GHz e no cabo." } >>"%PFALA%"
 echo # v1057: medidas sob carga preservadas, separadas da latencia fora de SAT. >>"%PFALA%"
-echo $carga = @('COMPARACAO FORA DE SAT / SOB CARGA - SPEEDTEST E FAST', '[SAT] indica teste ativo, nao comprova saturacao nem a causa de uma falha.', 'Fora de SAT pode incluir outros trafegos, inclusive ABA 9.', 'Enviados abaixo sao tentativas ICMP, nao trafego da live.', '') >>"%PFALA%"
+echo $carga = @('COMPARACAO FORA DE SAT / SOB CARGA - TESTES DE VELOCIDADE', '[SAT] indica teste ativo, nao comprova saturacao nem a causa de uma falha.', 'Fora de SAT pode incluir outros trafegos, inclusive ABA 9.', 'Enviados abaixo sao tentativas ICMP, nao trafego da live.', '') >>"%PFALA%"
 echo $csvCarga = @('alvo;periodo;enviados;respondidos;perdidos;perda_percentual;ping_min_ms;ping_medio_ms;ping_max_ms;maior_rajada;ping_p95_ms;erros_envio;erros_resolucao') >>"%PFALA%"
 echo $carga += 'P95: valor que cobre 95 por cento dos RTTs observados, exibido com pelo menos 20 respostas no periodo.' >>"%PFALA%"
 echo $temCarga = $false >>"%PFALA%"
@@ -2438,7 +2445,7 @@ echo $live = 'NAO ACOMPANHADA - o script nao monitora a reproducao/transmissao d
 echo $obsLive = Join-Path $pasta 'OBSERVACAO_LIVE.txt' >>"%PFALA%"
 echo if (Test-Path $obsLive) { $live = (Get-Content $obsLive -Raw).Trim() } >>"%PFALA%"
 echo $liveTravou = ($live -match '^^TRAVOU') >>"%PFALA%"
-echo if ($satur -eq 'S' -and -not $temCarga) { $carga += 'ATENCAO: Speedtest/Fast habilitado, mas sem amostras [SAT] validas. Comportamento sob carga nao avaliado.' } >>"%PFALA%"
+echo if ($satur -eq 'S' -and -not $temCarga) { $carga += 'ATENCAO: teste de velocidade habilitado, mas sem amostras [SAT] validas. Comportamento sob carga nao avaliado.' } >>"%PFALA%"
 echo $carga += 'LIVE - OBSERVACAO DO TECNICO: ' + $live >>"%PFALA%"
 echo $carga += 'Aptidao por ping e estimativa; nao mede bitrate, buffer, quadros perdidos nem o servidor da live.' >>"%PFALA%"
 echo $carga += 'Se a live trava sob carga, investigar disputa de banda, filas, Wi-Fi, capacidade do roteador/ONU, erros do enlace e caminho ate o servico. O teste nao isola a causa.' >>"%PFALA%"
@@ -2469,7 +2476,7 @@ echo $rel += "CONEXAO USADA ...: " + $conx >>"%PFALA%"
 echo $rel += "PERFIL DE PERDA .: " + $perfilNome >>"%PFALA%"
 echo $rel += $perfilNota >>"%PFALA%"
 echo $rel += "DATA / HORA .....: " + (Get-Date -Format "dd/MM/yyyy HH:mm:ss") >>"%PFALA%"
-echo if ($satur -eq 'S') { $rel += "OBS METODO ......: [SAT] marca Speedtest/Fast ativo, sem comprovar saturacao efetiva. Ping medio/maximo e jitter gerais usam amostras fora de [SAT]. A perda percentual e total, incluindo [SAT]; rajadas gerais usam amostras fora de [SAT]. Com poucas amostras fora de [SAT], o codigo limita a penalizacao de latencia; isso NAO comprova qualidade. Consulte SOB CARGA para avaliar os periodos separadamente. Fora de [SAT] nao significa ausencia de outro trafego. A ABA 9 nao gera a marca [SAT]." } >>"%PFALA%"
+echo if ($satur -eq 'S') { $rel += "OBS METODO ......: [SAT] marca teste de velocidade ativo, sem comprovar saturacao efetiva. Ping medio/maximo e jitter gerais usam amostras fora de [SAT]. A perda percentual e total, incluindo [SAT]; rajadas gerais usam amostras fora de [SAT]. Com poucas amostras fora de [SAT], o codigo limita a penalizacao de latencia; isso NAO comprova qualidade. Consulte SOB CARGA para avaliar os periodos separadamente. Fora de [SAT] nao significa ausencia de outro trafego. A ABA 9 nao gera a marca [SAT]." } >>"%PFALA%"
 echo if ($satur -eq 'S' -and $conx -match '2\.4') { $rel += "OBS BANDA .......: Wi-Fi 2.4 GHz pode ter disputa do meio durante o teste. Ping/perda elevados exigem comparacao em 5 GHz e no cabo, com e sem carga; nao comprovam nem excluem defeito do equipamento." } >>"%PFALA%"
 echo $rel += "COMPUTADOR ......: " + $env:COMPUTERNAME >>"%PFALA%"
 echo $rel += "USUARIO .........: " + $env:USERNAME >>"%PFALA%"
@@ -2786,7 +2793,7 @@ echo if ($nIsoPerda -gt 0) { $sinais += "perda sem rajada continua" } >>"%PFALA%
 echo if ($amostraRef -ge 300) { $sinais += "amostra suficiente (" + $amostraRef + " pacotes)" } >>"%PFALA%"
 echo } >>"%PFALA%"
 echo if ($satur -eq 'S') { >>"%PFALA%"
-echo     $diagT = @('Coleta com Speedtest/Fast: a classificacao geral combina perda total com latencia fora de SAT. Consulte a comparacao por periodo em SOB CARGA.', 'Uma piora sob carga pode envolver disputa de banda, filas ou limitacao/falha de equipamento. ICMP sozinho nao isola a causa nem aprova ou condena ONU/mini ONU.', $avisoLive) >>"%PFALA%"
+echo     $diagT = @('Coleta com teste de velocidade: a classificacao geral combina perda total com latencia fora de SAT. Consulte a comparacao por periodo em SOB CARGA.', 'Uma piora sob carga pode envolver disputa de banda, filas ou limitacao/falha de equipamento. ICMP sozinho nao isola a causa nem aprova ou condena ONU/mini ONU.', $avisoLive) >>"%PFALA%"
 echo     $curto = 'Teste finalizado. Classificacao ICMP geral: ' + $ESC[$pioresc] + '. ' + $avisoLive >>"%PFALA%"
 echo     $conf = 'LIMITADA PARA IDENTIFICAR A CAUSA' >>"%PFALA%"
 echo     $confTxt = 'medidas ICMP e relato de uso nao identificam o componente responsavel' >>"%PFALA%"
@@ -2913,8 +2920,7 @@ echo if ($vDl.Count -gt 0 -or $vUp.Count -gt 0) { >>"%PFALA%"
 echo $rel += "---------------------------------------------------------" >>"%PFALA%"
 echo $rel += "VELOCIDADE NO SERVIDOR PROPRIO (ABA 9)" >>"%PFALA%"
 echo $rel += "---------------------------------------------------------" >>"%PFALA%"
-echo $rel += "  Medido contra o servidor do provedor, sem passar por" >>"%PFALA%"
-echo $rel += "  Ookla nem Fast. Cada ciclo abaixo e uma volta completa." >>"%PFALA%"
+echo $rel += "  Medido contra o servidor do provedor. Cada ciclo e uma volta completa." >>"%PFALA%"
 echo foreach ($parVel in @(@("DOWNLOAD", $vDl), @("UPLOAD  ", $vUp))) { >>"%PFALA%"
 echo $rotuloVel = $parVel[0] >>"%PFALA%"
 echo $listaVel = $parVel[1] >>"%PFALA%"
