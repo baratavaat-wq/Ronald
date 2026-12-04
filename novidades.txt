@@ -1,4 +1,5 @@
-LAUDO DE REDE v1084
-- Duracao do teste obrigatoria. Enter em branco repete a pergunta.
-- Tempo recomendado de 30 minutos. Qualquer outro valor exige confirmar com S.
-- A duracao fora da recomendacao fica registrada no laudo.
+LAUDO DE REDE v1086
+- Corrige rajadas falsas quando o Speedtest separa perdas isoladas.
+- Registra falhas de envio do Windows e resolucao fora da contagem de perda ICMP.
+- Usa as mesmas amostras no veredito e na tabela sob carga. Ignora a linha de estatisticas do ping.
+_ o Tempo de acompanhamento foi aumentado a pedido do suporte
