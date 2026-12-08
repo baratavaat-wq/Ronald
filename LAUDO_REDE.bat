@@ -24,7 +24,7 @@ set "AQUI=%~dp0"
 ::   Troque so este numero. Tudo abaixo se ajusta sozinho:
 ::   titulo, cabecalhos, telas e a checagem do GitHub.
 :: +=======================================================+
-set "VER=1087"
+set "VER=1088"
 set "VERSAO_LOCAL=%VER%"
 set "RAW_BASE=https://raw.githubusercontent.com/baratavaat-wq/Ronald/main/"
 set "URL_VERSAO=%RAW_BASE%versao.txt"
@@ -248,6 +248,30 @@ for /f "delims=" %%i in ('powershell -NoProfile -Command "Get-Date -Format yyyy-
 if not defined STAMP set "STAMP=sem_data"
 
 call :CHECAR_ATUALIZACAO
+set "PCONEXAO=%TEMP%\lr_conexao_%STAMP%_%RANDOM%_%RANDOM%.ps1"
+echo try { >>"%PCONEXAO%"
+echo     $ethernet = @() >>"%PCONEXAO%"
+echo     $wifi = @() >>"%PCONEXAO%"
+echo     foreach ($adapter in (Get-NetAdapter -Physical -ErrorAction Stop)) { >>"%PCONEXAO%"
+echo         if ($adapter.Status -ne 'Up') { continue } >>"%PCONEXAO%"
+echo         if ($adapter.NdisPhysicalMedium -in @(1,9) -or $adapter.InterfaceType -eq 71) { >>"%PCONEXAO%"
+echo             $wifi += $adapter >>"%PCONEXAO%"
+echo         } elseif ($adapter.NdisPhysicalMedium -eq 14 -or $adapter.InterfaceType -eq 6) { >>"%PCONEXAO%"
+echo             $ethernet += $adapter >>"%PCONEXAO%"
+echo         } >>"%PCONEXAO%"
+echo     } >>"%PCONEXAO%"
+echo     if ($ethernet.Count -gt 0 -and $wifi.Count -gt 0) { 'CABO_WIFI'; exit } >>"%PCONEXAO%"
+echo     if (($ethernet.Count + $wifi.Count) -gt 1) { 'VARIAS'; exit } >>"%PCONEXAO%"
+echo     if ($ethernet.Count -eq 1) { 'CABO {0}' -f $ethernet[0].ifIndex; exit } >>"%PCONEXAO%"
+echo     if ($wifi.Count -eq 1) { 'WIFI {0}' -f $wifi[0].ifIndex; exit } >>"%PCONEXAO%"
+echo     'SEM_CONEXAO' >>"%PCONEXAO%"
+echo } catch { >>"%PCONEXAO%"
+echo     'ERRO' >>"%PCONEXAO%"
+echo } >>"%PCONEXAO%"
+call :VERIFICAR_CONEXAO_UNICA
+if errorlevel 1 goto ENCERRAR_CONEXAO
+set "CONEXAO_INICIAL_ID=%CONEXAO_ID%"
+set "CONEXAO_INICIAL_TIPO=%CONEXAO_ESTADO%"
 call :CARREGAR_CONFIG
 call :CARREGAR_CONFIG_VEL
 call :VERIFICAR_CHAVES
@@ -598,7 +622,7 @@ if defined ALVO_EXTRA_IPV6 (set "TXT_EXTRA6=%ALVO_EXTRA_IPV6%") else (set "TXT_E
 :: =========================================================
 :: DETECCAO DA CONEXAO ATIVA
 ::   Wi-Fi 2.4 / 5 / 6 GHz, geracao Wi-Fi 4/5/6/7, ou LAN
-::   e avisa se LAN e Wi-Fi estao ligados AO MESMO TEMPO
+::   Usa a interface confirmada antes de medir.
 :: =========================================================
 set "PNET=%TEMP%\rede_info.ps1"
 set "PIA=%TEMP%\ia_ask.ps1"
@@ -677,14 +701,15 @@ echo } >>"%PIA%"
 del "%PNET%" >nul 2>&1
 echo param($pasta) >>"%PNET%"
 echo $det = @() >>"%PNET%"
-echo $temLan = $false >>"%PNET%"
-echo $temWifi = $false >>"%PNET%"
+echo $temLan = $env:CONEXAO_INICIAL_TIPO -eq 'CABO' >>"%PNET%"
+echo $temWifi = $env:CONEXAO_INICIAL_TIPO -eq 'WIFI' >>"%PNET%"
 echo $lanNome = "" >>"%PNET%"
 echo $lanVel = "" >>"%PNET%"
 echo try { >>"%PNET%"
-echo $ads = Get-NetAdapter -Physical -ErrorAction Stop ^| Where-Object { $_.Status -eq 'Up' } >>"%PNET%"
-echo foreach ($a in $ads) { >>"%PNET%"
-echo if ($a.MediaType -eq '802.3') { $temLan = $true; $lanNome = $a.InterfaceDescription; $lanVel = $a.LinkSpeed } >>"%PNET%"
+echo if ($temLan) { >>"%PNET%"
+echo     $a = Get-NetAdapter -InterfaceIndex ([int]$env:CONEXAO_INICIAL_ID) -ErrorAction Stop >>"%PNET%"
+echo     $lanNome = $a.InterfaceDescription >>"%PNET%"
+echo     $lanVel = $a.LinkSpeed >>"%PNET%"
 echo } >>"%PNET%"
 echo } catch {} >>"%PNET%"
 echo $ssid = "" >>"%PNET%"
@@ -694,12 +719,10 @@ echo $radio = "" >>"%PNET%"
 echo $sinal = "" >>"%PNET%"
 echo $rx = "" >>"%PNET%"
 echo $tx = "" >>"%PNET%"
-echo $estado = "" >>"%PNET%"
-echo $wl = netsh wlan show interfaces 2^>$null >>"%PNET%"
+echo if ($temWifi) { $wl = netsh wlan show interfaces 2^>$null } >>"%PNET%"
 echo foreach ($l in $wl) { >>"%PNET%"
 echo $t = [string]$l >>"%PNET%"
-echo if ($t -match '(?i)^\s*(Estado^|State)\s*:\s*(.+)$') { $estado = $Matches[2].Trim() } >>"%PNET%"
-echo elseif ($t -match '(?i)^\s*SSID\s*:\s*(.+)$') { $ssid = $Matches[1].Trim() } >>"%PNET%"
+echo if ($t -match '(?i)^\s*SSID\s*:\s*(.+)$') { $ssid = $Matches[1].Trim() } >>"%PNET%"
 echo elseif ($t -match '(?i)^\s*(Banda^|Band)\s*:\s*(.+)$') { $banda = $Matches[2].Trim() } >>"%PNET%"
 echo elseif ($t -match '(?i)^\s*(Canal^|Channel)\s*:\s*(.+)$') { $canal = $Matches[2].Trim() } >>"%PNET%"
 echo elseif ($t -match '(?i)(tipo de r.dio^|radio type)\s*:\s*(.+)$') { $radio = $Matches[2].Trim() } >>"%PNET%"
@@ -707,7 +730,6 @@ echo elseif ($t -match '(?i)^\s*(Sinal^|Signal)\s*:\s*(.+)$') { $sinal = $Matche
 echo elseif ($t -match '(?i)(recebimento^|receive rate).*:\s*(.+)$') { $rx = $Matches[2].Trim() } >>"%PNET%"
 echo elseif ($t -match '(?i)(transmiss^|transmit rate).*:\s*(.+)$') { $tx = $Matches[2].Trim() } >>"%PNET%"
 echo } >>"%PNET%"
-echo if ($ssid -and $estado -match '(?i)(conectado^|connected)') { $temWifi = $true } >>"%PNET%"
 echo $sinal = $sinal.TrimEnd([char]37) >>"%PNET%"
 echo if (-not $banda -and $canal -match '^\d+$') { >>"%PNET%"
 echo $c = [int]$canal >>"%PNET%"
@@ -723,11 +745,16 @@ echo elseif ($radio -match '(?i)802\.11g') { $ger = 'Wi-Fi 3' } >>"%PNET%"
 echo $rota = 'desconhecida' >>"%PNET%"
 echo try { >>"%PNET%"
 echo $fi = Find-NetRoute -RemoteIPAddress '8.8.8.8' -ErrorAction Stop ^| Select-Object -First 1 >>"%PNET%"
-echo $ad = Get-NetAdapter -InterfaceIndex $fi.InterfaceIndex -ErrorAction Stop >>"%PNET%"
-echo if ($ad.MediaType -eq '802.3') { $rota = 'LAN'; $lanNome = $ad.InterfaceDescription; $lanVel = $ad.LinkSpeed } else { $rota = 'Wi-Fi' } >>"%PNET%"
+echo if ($fi.InterfaceIndex -eq [int]$env:CONEXAO_INICIAL_ID) { >>"%PNET%"
+echo     $rota = if ($temLan) { 'LAN' } else { 'Wi-Fi' } >>"%PNET%"
+echo } elseif ($fi.InterfaceIndex) { >>"%PNET%"
+echo     $rota = 'outra interface (indice ' + $fi.InterfaceIndex + ')' >>"%PNET%"
+echo } >>"%PNET%"
 echo } catch {} >>"%PNET%"
-echo if ($temLan -and $temWifi) { $res = 'ATENCAO - LAN e Wi-Fi ligados AO MESMO TEMPO - o teste esta indo pela ' + $rota } >>"%PNET%"
-echo elseif ($temWifi) { $res = 'Wi-Fi / ' + $banda + ' / ' + $ger + ' / SSID ' + $ssid + ' / canal ' + $canal + ' / sinal ' + $sinal + ([char]37) } >>"%PNET%"
+echo if ($temWifi) { >>"%PNET%"
+echo     $res = 'Wi-Fi' >>"%PNET%"
+echo     if ($ssid) { $res += ' / ' + $banda + ' / ' + $ger + ' / SSID ' + $ssid + ' / canal ' + $canal + ' / sinal ' + $sinal + ([char]37) } >>"%PNET%"
+echo } >>"%PNET%"
 echo elseif ($temLan) { $res = 'LAN por cabo / ' + $lanVel } >>"%PNET%"
 echo else { $res = 'Nenhuma conexao ativa detectada' } >>"%PNET%"
 echo $det += '===== CONEXAO USADA NO TESTE =====' >>"%PNET%"
@@ -754,11 +781,6 @@ echo $det += 'Placa ..........: ' + $lanNome >>"%PNET%"
 echo $det += 'Velocidade .....: ' + $lanVel >>"%PNET%"
 echo try { Set-Content -Path (Join-Path $pasta '_link.txt') -Value @(('LINKSPEED=' + $lanVel),('NOME_ADAPTADOR=' + $lanNome)) -Encoding UTF8 } catch {} >>"%PNET%"
 echo } else { $det += 'LAN ............: nao conectada' } >>"%PNET%"
-echo if ($temLan -and $temWifi) { >>"%PNET%"
-echo $det += '' >>"%PNET%"
-echo $det += 'AVISO: com LAN e Wi-Fi ligados juntos o Windows escolhe a rota' >>"%PNET%"
-echo $det += 'de menor metrica. Para medir o Wi-Fi, desligue o cabo.' >>"%PNET%"
-echo } >>"%PNET%"
 echo Set-Content -Path (Join-Path $pasta "CONEXAO.txt") -Value $det -Encoding UTF8 >>"%PNET%"
 echo Write-Output $res >>"%PNET%"
 
@@ -1627,6 +1649,8 @@ echo } >>"%PVEL%"
 echo exit 0 >>"%PVEL%"
 :INICIAR_MONITORES
 if not "%ETAPAS_COLETA%"=="CONFIRMADA" goto COLETA_INCOMPLETA
+call :VERIFICAR_CONEXAO_UNICA "%CONEXAO_INICIAL_ID%"
+if errorlevel 1 goto ENCERRAR_CONEXAO
 break>"%CTL%\heartbeat.flag" 2>nul
 :: ABAS 1 a 6 - PINGS AO VIVO COM BIP
 echo Abrindo as abas de ping com BIP...
@@ -3126,7 +3150,7 @@ echo  Rota salva em ROTA_tracert.txt
 echo.
 
 :: Limpar somente nomes definidos e arquivos existentes. Nunca passar "" ao DEL.
-for %%V in (PBEEP PFALA PWAIT PTG PNET PCHK PSAN PVER PCTRL PVEL PMET PFIM speed_BAT fast_BAT PSEL PVOZ) do if defined %%V (
+for %%V in (PBEEP PFALA PWAIT PTG PNET PCHK PSAN PVER PCTRL PVEL PMET PFIM speed_BAT fast_BAT PSEL PVOZ PCONEXAO) do if defined %%V (
   if exist "!%%V!" if not exist "!%%V!\" del /q "!%%V!" >nul 2>&1
 )
 for %%F in ("%LAUDO%\_sat_speed.flag" "%LAUDO%\_sat_fast.flag") do if exist "%%~fF" del /q "%%~fF" >nul 2>&1
@@ -5038,6 +5062,49 @@ echo     if ($temporario -or -not $gerado) { Remove-Item -LiteralPath $wav -Erro
 echo } >>"%PVOZ%"
 echo if ($Teste -and -not $reproduziu) { exit 1 } >>"%PVOZ%"
 goto :eof
+
+:: Confirma a quantidade de conexoes antes de medir.
+:VERIFICAR_CONEXAO_UNICA
+set "CONEXAO_ESTADO=ERRO"
+set "CONEXAO_ID="
+for /f "tokens=1,2" %%i in ('powershell -NoProfile -ExecutionPolicy Bypass -File "%PCONEXAO%" 2^>nul') do (
+  set "CONEXAO_ESTADO=%%i"
+  set "CONEXAO_ID=%%j"
+)
+if defined CONEXAO_ID if "%CONEXAO_ESTADO%"=="CABO" goto CONEXAO_UNICA_DETECTADA
+if defined CONEXAO_ID if "%CONEXAO_ESTADO%"=="WIFI" goto CONEXAO_UNICA_DETECTADA
+color 0E
+echo.
+echo   =====================================================
+echo   ATENCAO - TESTE BLOQUEADO
+if "%CONEXAO_ESTADO%"=="CABO_WIFI" echo   Cabo e Wi-Fi estao conectados ao mesmo tempo.
+if "%CONEXAO_ESTADO%"=="VARIAS" echo   Mais de uma conexao fisica esta ativa.
+if "%CONEXAO_ESTADO%"=="SEM_CONEXAO" echo   Conecte o computador ao cabo ou ao Wi-Fi.
+if "%CONEXAO_ESTADO%"=="ERRO" echo   Nao foi possivel verificar as conexoes no Windows.
+echo   Para continuar, deixe apenas uma conexao ativa.
+echo   No cabo, desconecte o Wi-Fi. No Wi-Fi, retire o cabo.
+goto OPCAO_RECHECAR_CONEXAO
+
+:CONEXAO_UNICA_DETECTADA
+if "%~1"=="" exit /b 0
+if "%CONEXAO_ID%"=="%~1" exit /b 0
+color 0E
+echo.
+echo   ATENCAO - A CONEXAO MUDOU DURANTE A CONFIGURACAO
+echo   Reconecte somente a interface usada no inicio.
+echo   Para testar a outra conexao, saia e abra o laudo novamente.
+
+:OPCAO_RECHECAR_CONEXAO
+echo.
+choice /c RS /n /m "  [R] Verificar de novo   [S] Sair: "
+set "CONEXAO_OPCAO=%ERRORLEVEL%"
+color 0A
+if "%CONEXAO_OPCAO%"=="1" goto VERIFICAR_CONEXAO_UNICA
+exit /b 1
+
+:ENCERRAR_CONEXAO
+if defined PCONEXAO if exist "%PCONEXAO%" del /q "%PCONEXAO%" >nul 2>&1
+exit /b 1
 
 :COLETA_INCOMPLETA
 set "REFAZER_DADOS_COLETA=S"
