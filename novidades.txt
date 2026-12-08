@@ -1,7 +1,3 @@
-LAUDO DE REDE v1087
-- Corrige rajadas falsas quando o Speedtest separa perdas isoladas.
-- Registra falhas de envio do Windows e resolucao fora da contagem de perda ICMP.
-- Usa as mesmas amostras no veredito e na tabela sob carga. Ignora a linha de estatisticas do ping.
-_ o Tempo de acompanhamento foi aumentado a pedido do suporte
-- Fast temporariamente desativado no menu e na coleta.
-- Speedtest da Ookla segue como opcao de teste de velocidade.
+LAUDO DE REDE v1088
+- Bloqueia o inicio dos testes com mais de uma conexao fisica.
+- Se cabo e Wi-Fi estiverem ligados, pede para desconectar um e verificar novamente.
