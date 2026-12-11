@@ -24,7 +24,7 @@ set "AQUI=%~dp0"
 ::   Troque so este numero. Tudo abaixo se ajusta sozinho:
 ::   titulo, cabecalhos, telas e a checagem do GitHub.
 :: +=======================================================+
-set "VER=1090"
+set "VER=1091"
 set "VERSAO_LOCAL=%VER%"
 set "RAW_BASE=https://raw.githubusercontent.com/baratavaat-wq/Ronald/main/"
 set "URL_VERSAO=%RAW_BASE%versao.txt"
@@ -3111,7 +3111,7 @@ echo  Rota salva em ROTA_tracert.txt
 echo.
 
 :: Limpar somente nomes definidos e arquivos existentes. Nunca passar "" ao DEL.
-for %%V in (PBEEP PFALA PWAIT PTG PNET PCHK PSAN PVER PCTRL PVEL PMET PFIM speed_BAT fast_BAT PSEL PVOZ PCONEXAO) do if defined %%V (
+for %%V in (PBEEP PFALA PWAIT PTG PNET PCHK PSAN PCTRL PVEL PMET PFIM speed_BAT fast_BAT PSEL PVOZ PCONEXAO) do if defined %%V (
   if exist "!%%V!" if not exist "!%%V!\" del /q "!%%V!" >nul 2>&1
 )
 for %%F in ("%LAUDO%\_sat_speed.flag" "%LAUDO%\_sat_fast.flag") do if exist "%%~fF" del /q "%%~fF" >nul 2>&1
@@ -3138,38 +3138,44 @@ exit /b 0
 :CHECAR_ATUALIZACAO
 if /i not "%CHECAR_UPDATE%"=="sim" goto :eof
 set "VERSAO_REMOTA="
-set "PVER=%TEMP%\lr_ver.ps1"
-del "%PVER%" >nul 2>&1
-:: PowerShell com TIMEOUT proprio (4s) - WebClient puro trava sem isso
-echo $ProgressPreference = 'SilentlyContinue' >>"%PVER%"
-echo [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 >>"%PVER%"
-echo try { >>"%PVER%"
-echo $r = Invoke-WebRequest -Uri '%URL_VERSAO%' -UseBasicParsing -TimeoutSec 4 >>"%PVER%"
-echo Write-Output ([string]$r.Content).Trim() >>"%PVER%"
-echo } catch { Write-Output 'ERRO' } >>"%PVER%"
-
-:: tenta ate 3 vezes; cada tentativa desiste em ~4s (nao trava)
-set "VERSAO_REMOTA="
-set "TENT=1"
-call :TENTAR_VER
-if defined VERSAO_REMOTA goto VER_OK
-set "TENT=2"
-call :TENTAR_VER
-if defined VERSAO_REMOTA goto VER_OK
-set "TENT=3"
-call :TENTAR_VER
-if defined VERSAO_REMOTA goto VER_OK
-echo   Sem conexao com o GitHub apos 3 tentativas - seguindo normal.
+set "UPD_ID=%STAMP%_%RANDOM%_%RANDOM%"
+set "FVER=%TEMP%\lr_versao_%UPD_ID%.txt"
+set "NOTAS=%TEMP%\lr_notas_%UPD_ID%.txt"
+for %%t in (1 2 3) do (
+  set "TENT=%%t"
+  call :TENTAR_VER
+  if defined VERSAO_REMOTA goto VER_OK
+)
+echo   Nao consegui ler a versao no GitHub apos 3 tentativas.
+echo   Seguindo com a versao instalada. Confira o acesso a raw.githubusercontent.com.
+call :LIMPAR_UPDATE
 timeout /t 2 >nul
 goto :eof
 
 :TENTAR_VER
 echo   Verificando atualizacoes... tentativa %TENT% de 3
-set "RESP_VER="
-for /f "delims=" %%v in ('powershell -NoProfile -ExecutionPolicy Bypass -File "%PVER%" 2^>nul') do set "RESP_VER=%%v"
-if not defined RESP_VER goto :eof
-if /i "%RESP_VER%"=="ERRO" goto :eof
-set "VERSAO_REMOTA=%RESP_VER%"
+call :BAIXAR_ARQUIVO_UPDATE "%URL_VERSAO%" "%FVER%" 8
+if errorlevel 1 goto :eof
+for /f "delims=" %%v in ('powershell -NoProfile -NonInteractive -Command "$v=[IO.File]::ReadAllText($env:FVER).Trim(); if($v -cmatch '\A[1-9][0-9]{0,8}\z'){ $v }" ^<nul 2^>nul') do set "VERSAO_REMOTA=%%v"
+goto :eof
+
+:BAIXAR_ARQUIVO_UPDATE
+setlocal DisableDelayedExpansion
+set "LR_UP_URL=%~1"
+set "LR_UP_DEST=%~2"
+set "LR_UP_TEMPO=%~3"
+if exist "%LR_UP_DEST%" del /q "%LR_UP_DEST%" >nul 2>&1
+if exist "%SystemRoot%\System32\curl.exe" (
+  "%SystemRoot%\System32\curl.exe" --disable --fail --silent --location --connect-timeout 4 --max-time %LR_UP_TEMPO% --output "%LR_UP_DEST%" "%LR_UP_URL%" <nul
+  if not errorlevel 1 (endlocal & exit /b 0)
+)
+powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$ProgressPreference='SilentlyContinue'; [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; try { Invoke-WebRequest -Uri $env:LR_UP_URL -OutFile $env:LR_UP_DEST -UseBasicParsing -TimeoutSec ([int]$env:LR_UP_TEMPO) -ErrorAction Stop; exit 0 } catch { exit 1 }" <nul >nul 2>&1
+if not errorlevel 1 (endlocal & exit /b 0)
+if exist "%LR_UP_DEST%" del /q "%LR_UP_DEST%" >nul 2>&1
+endlocal & exit /b 1
+
+:LIMPAR_UPDATE
+for %%V in (FVER NOTAS) do if defined %%V if exist "!%%V!" del /q "!%%V!" >nul 2>&1
 goto :eof
 
 :VER_OK
@@ -3177,15 +3183,13 @@ set /a "VL=%VERSAO_LOCAL%" 2>nul
 set /a "VR=%VERSAO_REMOTA%" 2>nul
 if not defined VR goto :eof
 :: iguais = nada a fazer
-if %VR% EQU %VL% (echo   Voce ja esta na versao publicada ^(v%VERSAO_LOCAL%^). & timeout /t 2 >nul & goto :eof)
+if %VR% EQU %VL% (echo   Voce ja esta na versao publicada ^(v%VERSAO_LOCAL%^). & call :LIMPAR_UPDATE & timeout /t 2 >nul & goto :eof)
 :: define o sentido: subir (nova) ou voltar (retorno a uma versao anterior)
 set "DIRECAO=ATUALIZAR"
 set "PALAVRA=atualizacao disponivel"
 if %VR% LSS %VL% (set "DIRECAO=RETORNAR" & set "PALAVRA=RETORNO de versao solicitado")
 
-set "NOTAS=%TEMP%\lr_notas.txt"
-del "%NOTAS%" >nul 2>&1
-powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; try { (New-Object System.Net.WebClient).DownloadFile('%URL_NOTAS%','%NOTAS%') } catch {}" >nul 2>&1
+call :BAIXAR_ARQUIVO_UPDATE "%URL_NOTAS%" "%NOTAS%" 8
 
 cls
 echo =====================================================
@@ -3235,6 +3239,7 @@ if errorlevel 2 (color 0A & cls & goto MENU_UPDATE)
 color 0A
 echo.
 echo   Ok, mantendo a versao atual por sua conta e risco.
+call :LIMPAR_UPDATE
 timeout /t 2 >nul
 goto :eof
 
@@ -3260,37 +3265,55 @@ echo   Link direto do arquivo:
 echo   %URL_SCRIPT%
 echo.
 start "" "%URL_PAGINA%"
+call :LIMPAR_UPDATE
 echo   Pressione uma tecla para continuar na versao atual...
 pause >nul
 goto :eof
 
 :FAZER_UPDATE
-
 echo.
 echo   Baixando a nova versao...
-set "NOVO=%AQUI%LAUDO_REDE.new"
-del "%NOVO%" >nul 2>&1
-powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; try { (New-Object System.Net.WebClient).DownloadFile('%URL_SCRIPT%','%NOVO%'); exit 0 } catch { exit 1 }"
-if errorlevel 1 (echo   [FALHA] Nao consegui baixar. Seguindo com a versao atual. & del "%NOVO%" >nul 2>&1 & timeout /t 2 >nul & goto :eof)
-
+set "NOVO=%AQUI%LAUDO_REDE_%UPD_ID%.new"
+call :BAIXAR_ARQUIVO_UPDATE "%URL_SCRIPT%" "%NOVO%" 20
+if errorlevel 1 goto FALHA_DOWNLOAD_UPDATE
 for %%A in ("%NOVO%") do set "TAM_NOVO=%%~zA"
-if not defined TAM_NOVO (del "%NOVO%" >nul 2>&1 & goto :eof)
-if %TAM_NOVO% LSS 2000 (echo   [FALHA] Arquivo baixado invalido. Mantendo a versao atual. & del "%NOVO%" >nul 2>&1 & timeout /t 2 >nul & goto :eof)
+if not defined TAM_NOVO goto FALHA_DOWNLOAD_UPDATE
+if %TAM_NOVO% LSS 2000 goto FALHA_DOWNLOAD_UPDATE
+powershell -NoProfile -NonInteractive -Command "try { $c=[IO.File]::ReadAllText($env:NOVO); if($c -cmatch ('(?m)^set '+[char]34+'VER='+$env:VERSAO_REMOTA+[char]34+'\r?$')) { exit 0 } } catch {}; exit 1" <nul >nul 2>&1
+if errorlevel 1 (
+  echo   [FALHA] A versao do .bat baixado difere da versao anunciada no GitHub.
+  goto FALHA_DOWNLOAD_UPDATE
+)
+call :LIMPAR_UPDATE
 
-set "UPD=%TEMP%\lr_update.bat"
+set "UPD=%TEMP%\lr_update_%UPD_ID%.bat"
 set "EU=%~f0"
-del "%UPD%" >nul 2>&1
 >"%UPD%" echo @echo off
 >>"%UPD%" echo chcp 65001 ^>nul
 >>"%UPD%" echo title Atualizando LAUDO DE REDE...
->>"%UPD%" echo ping 127.0.0.1 -n 4 ^>nul
+>>"%UPD%" echo powershell -NoProfile -NonInteractive -Command "Start-Sleep -Seconds 2" ^<nul
 >>"%UPD%" echo copy /y "%NOVO%" "%EU%" ^>nul
+>>"%UPD%" echo if errorlevel 1 goto FALHA_APLICAR
 >>"%UPD%" echo if exist "%NOVO%" del "%NOVO%" ^>nul 2^>^&1
 >>"%UPD%" echo start "" "%EU%"
 >>"%UPD%" echo ^(goto^) 2^>nul ^& del "%%~f0"
+>>"%UPD%" echo exit /b 0
+>>"%UPD%" echo :FALHA_APLICAR
+>>"%UPD%" echo echo   [FALHA] Nao consegui substituir o arquivo do laudo.
+>>"%UPD%" echo echo   O arquivo baixado ficou salvo em "%NOVO%".
+>>"%UPD%" echo pause
+>>"%UPD%" echo exit /b 1
+if not exist "%UPD%" goto FALHA_DOWNLOAD_UPDATE
 echo   Atualizando e reiniciando...
-start "" cmd /c "%UPD%"
+start "" cmd /d /c "%UPD%"
 exit
+
+:FALHA_DOWNLOAD_UPDATE
+echo   [FALHA] Nao consegui preparar a atualizacao. Seguindo com a versao atual.
+if exist "%NOVO%" del /q "%NOVO%" >nul 2>&1
+call :LIMPAR_UPDATE
+timeout /t 2 >nul
+goto :eof
 
 :: =========================================================
 :: SUB-ROTINA: CARREGAR / CRIAR CONFIG.INI (Telegram)
