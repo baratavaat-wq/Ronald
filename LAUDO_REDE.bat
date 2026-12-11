@@ -24,7 +24,7 @@ set "AQUI=%~dp0"
 ::   Troque so este numero. Tudo abaixo se ajusta sozinho:
 ::   titulo, cabecalhos, telas e a checagem do GitHub.
 :: +=======================================================+
-set "VER=1088"
+set "VER=1089"
 set "VERSAO_LOCAL=%VER%"
 set "RAW_BASE=https://raw.githubusercontent.com/baratavaat-wq/Ronald/main/"
 set "URL_VERSAO=%RAW_BASE%versao.txt"
@@ -281,43 +281,6 @@ echo   ============================================
 echo     [OK] VERSAO %VER% carregada com sucesso!
 echo   ============================================
 
-:: GATEWAY AUTOMATICO (ABA 1)
-set "GW="
-for /f "tokens=3" %%g in ('route print -4 ^| findstr /r /c:"^ *0\.0\.0\.0 *0\.0\.0\.0"') do if not defined GW set "GW=%%g"
-:: plano B: se o route print nao achou, tenta pelo PowerShell (redes/VPN modernas)
-if not defined GW for /f "delims=" %%g in ('powershell -NoProfile -Command "(Get-NetIPConfiguration ^| Where-Object { $_.IPv4DefaultGateway -ne $null } ^| Select-Object -First 1 -ExpandProperty IPv4DefaultGateway).NextHop" 2^>nul') do if not defined GW set "GW=%%g"
-:: plano C: ipconfig (compatibilidade pedida) - so aceita IPv4 valido, sem IP fixo
-if not defined GW call :GW_POR_IPCONFIG
-:: marca se achou DE VERDADE; se nao, usa um padrao so p/ nao travar o ping da ABA1
-if defined GW (set "GW_ACHADO=1") else (set "GW_ACHADO=0")
-if not defined GW set "GW=192.168.0.1"
-
-:: =========================================================
-:: MAC DO ROTEADOR (Gateway) - deteccao automatica
-::   - usa o GW ja detectado acima (NUNCA um IP fixo)
-::   - le o MAC na tabela ARP (arp -a)
-::   - se a entrada ARP nao existir, faz 1 ping no GW para
-::     preencher a tabela e tenta de novo
-:: =========================================================
-set "GW_MAC="
-if "%GW_ACHADO%"=="0" goto MAC_MSG
-call :OBTER_MAC_ARP
-if defined GW_MAC goto MAC_UP
-ping -n 1 -w 800 %GW% >nul 2>&1
-call :OBTER_MAC_ARP
-:MAC_UP
-if not defined GW_MAC goto MAC_MSG
-:: arp devolve o MAC em minusculo; deixa em MAIUSCULO p/ o laudo
-set "GW_MAC=!GW_MAC:a=A!"
-set "GW_MAC=!GW_MAC:b=B!"
-set "GW_MAC=!GW_MAC:c=C!"
-set "GW_MAC=!GW_MAC:d=D!"
-set "GW_MAC=!GW_MAC:e=E!"
-set "GW_MAC=!GW_MAC:f=F!"
-:MAC_MSG
-if "%GW_ACHADO%"=="1" (set "GW_TXT=%GW%") else (set "GW_TXT=Gateway nao encontrado")
-if not defined GW_MAC set "GW_MAC=MAC do roteador nao encontrado"
-
 :: CHECAGEM PREVIA DE IPv6 (ABA 5 e 6)
 set "PCHK=%TEMP%\chk_ipv6.ps1"
 del "%PCHK%" >nul 2>&1
@@ -395,7 +358,7 @@ echo =====================================================
 echo.
 echo  IDENTIFICACAO DO TECNICO
 if defined REFAZER_DADOS_COLETA (
-  echo   [AVISO] Para iniciar, preencha os dados do atendimento e informe a duracao.
+  echo   [AVISO] Para iniciar, preencha os dados, a duracao e o IP do roteador.
   set "REFAZER_DADOS_COLETA="
 )
 echo  Digite APENAS O PRIMEIRO NOME de quem esta fazendo o teste.
@@ -541,6 +504,43 @@ goto PERGUNTA_MINUTOS
 :DURACAO_CONFIRMADA
 if not "%ETAPAS_COLETA%"=="IDENTIFICADA" goto COLETA_INCOMPLETA
 set /a "QTD_PING=MINUTOS*60" >nul
+
+:: =========================================================
+:: ABA 1 - IP MANUAL DO ROTEADOR (PING MODEM)
+:: =========================================================
+:PERGUNTA_IP_ROTEADOR
+set "IP_ROTEADOR_DIGITADO="
+set "GW="
+echo.
+echo  ----------------------------------------------------
+echo  ABA 1 - IP DO ROTEADOR PARA O PING MODEM
+echo  Digite o IPv4 do roteador deste atendimento.
+echo  Exemplo: 192.168.1.1
+set /p "IP_ROTEADOR_DIGITADO=  IP do roteador (obrigatorio): "
+if defined IP_ROTEADOR_DIGITADO call :VALIDAR_IP_ROTEADOR
+if defined GW goto IP_ROTEADOR_VALIDADO
+echo   [AVISO] Digite um IPv4 valido com quatro partes de 0 a 255.
+goto PERGUNTA_IP_ROTEADOR
+
+:IP_ROTEADOR_VALIDADO
+echo   [OK] Ping Modem vai testar %GW%.
+set "GW_TXT=%GW%"
+set "GW_MAC="
+call :OBTER_MAC_ARP
+if defined GW_MAC goto MAC_ROTEADOR_PRONTO
+ping -4 -n 1 -w 800 "%GW%" >nul 2>&1
+call :OBTER_MAC_ARP
+:MAC_ROTEADOR_PRONTO
+if defined GW_MAC (
+  set "GW_MAC=!GW_MAC:a=A!"
+  set "GW_MAC=!GW_MAC:b=B!"
+  set "GW_MAC=!GW_MAC:c=C!"
+  set "GW_MAC=!GW_MAC:d=D!"
+  set "GW_MAC=!GW_MAC:e=E!"
+  set "GW_MAC=!GW_MAC:f=F!"
+) else (
+  set "GW_MAC=MAC do roteador nao encontrado"
+)
 set "ETAPAS_COLETA=CONFIRMADA"
 
 :: =========================================================
@@ -817,7 +817,7 @@ echo  CONEXAO           : %CONEXAO%
 echo  TEMPO DE TESTE    : %MINUTOS% minutos   ^(%QTD_PING% pings^)
 echo  Telegram          : %TG_ENVIAR%
 echo.
-echo  ABA1 Roteador     : %GW%   ^(limite %LIMITE_ROTEADOR% ms^)
+echo  ABA1 Roteador     : %GW%   ^(manual, limite %LIMITE_ROTEADOR% ms^)
 echo  MAC Roteador      : %GW_MAC%
 echo  ABA2 Internet     : %ALVO_INTERNET%   ^(limite %LIMITE_INTERNET% ms^)
 echo  ABA3 Servidor     : %SERVIDOR%   ^(limite %LIMITE_SERVIDOR% ms^)
@@ -845,7 +845,7 @@ echo DURACAO        : %MINUTOS% minutos ^(planejado^)
 if defined DURACAO_FORA_PADRAO echo TEMPO FORA DO RECOMENDADO confirmado pelo tecnico.
 echo COMPUTADOR     : %COMPUTERNAME%
 echo USUARIO        : %USERNAME%
-echo ROTEADOR       : %GW_TXT%
+echo ROTEADOR       : %GW_TXT% ^(IP informado pelo tecnico^)
 echo MAC ROTEADOR   : %GW_MAC%
 echo INTERNET IPv4  : %ALVO_INTERNET%
 echo SERVIDOR       : %SERVIDOR%
@@ -4963,7 +4963,7 @@ echo   [FALHA] %A9%
 goto :eof
 
 :: =========================================================
-:: OBTER_MAC_ARP - le a tabela ARP e pega o MAC do %GW%
+:: OBTER_MAC_ARP - procura o MAC do IP informado pelo tecnico
 ::   compara o 1o campo (IP) com o gateway e captura o 2o (MAC)
 :: =========================================================
 :OBTER_MAC_ARP
@@ -4972,22 +4972,8 @@ for /f "tokens=1,2" %%a in ('arp -a 2^>nul') do (
 )
 goto :eof
 
-:: =========================================================
-:: GW_POR_IPCONFIG - fallback: acha o Gateway Padrao no ipconfig
-::   pega o 2o campo das linhas com "Gateway" (PT e EN) e valida
-::   se e um IPv4; o 1o IPv4 valido vira o GW. Sem IP fixo.
-:: =========================================================
-:GW_POR_IPCONFIG
-for /f "tokens=2 delims=:" %%g in ('ipconfig ^| findstr /i /c:"Gateway"') do (
-  set "_gwtmp=%%g"
-  set "_gwtmp=!_gwtmp: =!"
-  if defined _gwtmp if not defined GW call :GW_VALIDA_IP "!_gwtmp!"
-)
-goto :eof
-
-:: %~1 = candidato a IP (validado com regex de IPv4)
-:GW_VALIDA_IP
-echo %~1| findstr /r /c:"^[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*$" >nul && set "GW=%~1"
+:VALIDAR_IP_ROTEADOR
+for /f "delims=" %%i in ('powershell -NoProfile -Command "$ip=([string]$env:IP_ROTEADOR_DIGITADO).Trim(); if($ip -match '\A[0-9]{1,3}(\.[0-9]{1,3}){3}\z'){ $partes=[int[]]($ip.Split('.')); if(-not ($partes -gt 255)){ $partes -join '.' } }" 2^>nul') do set "GW=%%i"
 goto :eof
 
 :PREPARAR_VOZ
