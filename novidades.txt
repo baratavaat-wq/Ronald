@@ -1,4 +1,6 @@
-LAUDO DE REDE v1089
+LAUDO DE REDE v1090
 - IP do roteador informado manualmente antes dos alvos extras. motivos alguns computado compartilhado
 da problema em enviar alvo, essa atualização e obrigatoria
 - Ping Modem usa o IP informado pelo tecnico.
+- Validacao do endereco e da resposta IPv4 ou IPv6 antes de abrir o Ping Extra.
+- Aviso com opcao de corrigir ou seguir sem o alvo extra.
