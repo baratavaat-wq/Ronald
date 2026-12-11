@@ -24,7 +24,7 @@ set "AQUI=%~dp0"
 ::   Troque so este numero. Tudo abaixo se ajusta sozinho:
 ::   titulo, cabecalhos, telas e a checagem do GitHub.
 :: +=======================================================+
-set "VER=1089"
+set "VER=1090"
 set "VERSAO_LOCAL=%VER%"
 set "RAW_BASE=https://raw.githubusercontent.com/baratavaat-wq/Ronald/main/"
 set "URL_VERSAO=%RAW_BASE%versao.txt"
@@ -548,35 +548,15 @@ set "ETAPAS_COLETA=CONFIRMADA"
 :: =========================================================
 set "ALVO_EXTRA="
 set "ALVO_EXTRA_IPV6="
+set "PEXTRA="
 echo.
 echo  ----------------------------------------------------
 echo  ABA 4 - PING EXTRA IPv4  (opcional)
 echo  Digite o alvo para abrir a aba extra, ou so ENTER para NAO abrir.
 echo  Exemplos: 1.1.1.1  /  9.9.9.9  /  200.160.2.3  /  globo.com
 echo.
-:PERGUNTA_EXTRA4
-set "ALVO_EXTRA="
-set /p "ALVO_EXTRA=  Alvo EXTRA IPv4 (ENTER = nenhum): "
-if not defined ALVO_EXTRA goto FIM_EXTRA4
-set "ALVO_EXTRA=%ALVO_EXTRA:"=%"
-if not defined ALVO_EXTRA goto FIM_EXTRA4
-echo   Testando %ALVO_EXTRA% com 2 pings...
-ping -n 2 -w 1500 "%ALVO_EXTRA%" >nul 2>&1
-if not errorlevel 1 goto EXTRA4_OK
-echo.
-echo   [X] Sem resposta de %ALVO_EXTRA%.
-echo       Confira se digitou certo. O alvo tambem pode estar
-echo       fora do ar ou nao responder ping.
-choice /c SN /n /m "  Digitar outro alvo? [S] sim  [N] seguir sem extra: "
-if errorlevel 2 goto EXTRA4_CANCELA
-goto PERGUNTA_EXTRA4
-:EXTRA4_CANCELA
-set "ALVO_EXTRA="
-echo   Seguindo sem alvo extra IPv4.
-goto FIM_EXTRA4
-:EXTRA4_OK
-echo   [OK] %ALVO_EXTRA% respondeu.
-:FIM_EXTRA4
+call :LER_ALVO_EXTRA 4
+set "ALVO_EXTRA=%EXTRA_ENDERECO%"
 
 echo.
 if not "%TEM_IPV6%"=="1" goto SEM_PERGUNTA_IPV6
@@ -585,29 +565,8 @@ echo  ABA 6 - PING EXTRA IPv6  (opcional)
 echo  Digite o alvo para abrir a aba extra, ou so ENTER para NAO abrir.
 echo  Exemplos: 2606:4700:4700::1111  /  2620:fe::fe  /  cloudflare.com
 echo.
-:PERGUNTA_EXTRA6
-set "ALVO_EXTRA_IPV6="
-set /p "ALVO_EXTRA_IPV6=  Alvo EXTRA IPv6 (ENTER = nenhum): "
-if not defined ALVO_EXTRA_IPV6 goto FIM_EXTRA6
-set "ALVO_EXTRA_IPV6=%ALVO_EXTRA_IPV6:"=%"
-if not defined ALVO_EXTRA_IPV6 goto FIM_EXTRA6
-echo   Testando %ALVO_EXTRA_IPV6% com 2 pings IPv6...
-ping -6 -n 2 -w 1500 "%ALVO_EXTRA_IPV6%" >nul 2>&1
-if not errorlevel 1 goto EXTRA6_OK
-echo.
-echo   [X] Sem resposta de %ALVO_EXTRA_IPV6%.
-echo       Confira se digitou certo. Lembre que o alvo precisa
-echo       ter IPv6 de verdade.
-choice /c SN /n /m "  Digitar outro alvo? [S] sim  [N] seguir sem extra: "
-if errorlevel 2 goto EXTRA6_CANCELA
-goto PERGUNTA_EXTRA6
-:EXTRA6_CANCELA
-set "ALVO_EXTRA_IPV6="
-echo   Seguindo sem alvo extra IPv6.
-goto FIM_EXTRA6
-:EXTRA6_OK
-echo   [OK] %ALVO_EXTRA_IPV6% respondeu.
-:FIM_EXTRA6
+call :LER_ALVO_EXTRA 6
+set "ALVO_EXTRA_IPV6=%EXTRA_ENDERECO%"
 goto FIM_PERGUNTAS
 
 :SEM_PERGUNTA_IPV6
@@ -615,6 +574,8 @@ echo  ----------------------------------------------------
 echo  ABA 6 - PING EXTRA IPv6: IPv6 nao confirmado na checagem inicial.
 
 :FIM_PERGUNTAS
+if defined PEXTRA if exist "%PEXTRA%" del /q "%PEXTRA%" >nul 2>&1
+set "PEXTRA="
 if "%TEM_IPV6%"=="1" (set "TXT_IPV6=SIM - alvo: %IPV6_USADO%") else (set "TXT_IPV6=NAO CONFIRMADO - abas IPv6 nao serao abertas")
 if defined ALVO_EXTRA (set "TXT_EXTRA=%ALVO_EXTRA%") else (set "TXT_EXTRA=nao usado")
 if defined ALVO_EXTRA_IPV6 (set "TXT_EXTRA6=%ALVO_EXTRA_IPV6%") else (set "TXT_EXTRA6=nao usado")
@@ -4970,6 +4931,94 @@ goto :eof
 for /f "tokens=1,2" %%a in ('arp -a 2^>nul') do (
   if "%%a"=="%GW%" set "GW_MAC=%%b"
 )
+goto :eof
+
+:LER_ALVO_EXTRA
+set "EXTRA_DIGITADO="
+set "EXTRA_ENDERECO="
+set /p "EXTRA_DIGITADO=  Alvo EXTRA IPv%~1 (ENTER = nenhum): "
+if not defined EXTRA_DIGITADO goto :eof
+echo   Validando o endereco e a resposta do ping...
+call :PREPARAR_VALIDACAO_EXTRA
+set "EXTRA_STATUS=ERRO"
+for /f "tokens=1,2" %%i in ('powershell -NoProfile -ExecutionPolicy Bypass -File "%PEXTRA%" -Familia %~1 2^>nul') do (
+  set "EXTRA_STATUS=%%i"
+  if "%%i"=="OK" set "EXTRA_ENDERECO=%%j"
+)
+set "EXTRA_DIGITADO="
+if "%EXTRA_STATUS%"=="VAZIO" goto :eof
+if defined EXTRA_ENDERECO (
+  echo   [OK] %EXTRA_ENDERECO% respondeu ao ping IPv%~1.
+  goto :eof
+)
+echo.
+if "%EXTRA_STATUS%"=="INVALIDO" echo   [AVISO] Endereco invalido. Digite um IP ou um nome de host.
+if "%EXTRA_STATUS%"=="FAMILIA" echo   [AVISO] O alvo nao tem um endereco IPv%~1.
+if "%EXTRA_STATUS%"=="DNS" echo   [AVISO] Nao foi possivel resolver o nome do alvo.
+if "%EXTRA_STATUS%"=="SEM_RESPOSTA" echo   [AVISO] O alvo nao respondeu ao ping IPv%~1.
+if "%EXTRA_STATUS%"=="ERRO" echo   [AVISO] Nao foi possivel validar o alvo extra.
+choice /c SN /n /m "  Digitar outro alvo? [S] sim  [N] seguir sem extra: "
+if errorlevel 2 goto EXTRA_CANCELADO
+if errorlevel 1 goto LER_ALVO_EXTRA
+:EXTRA_CANCELADO
+echo   Seguindo sem alvo extra IPv%~1.
+goto :eof
+
+:PREPARAR_VALIDACAO_EXTRA
+if defined PEXTRA if exist "%PEXTRA%" goto :eof
+set "PEXTRA=%TEMP%\lr_valida_extra_%STAMP%_%RANDOM%_%RANDOM%.ps1"
+echo param([ValidateSet('4','6')][int]$Familia) >>"%PEXTRA%"
+echo $ErrorActionPreference = 'Stop' >>"%PEXTRA%"
+echo $target = ([string]$env:EXTRA_DIGITADO).Trim() >>"%PEXTRA%"
+echo if (-not $target) { 'VAZIO'; exit } >>"%PEXTRA%"
+echo $family = if ($Familia -eq 4) { [Net.Sockets.AddressFamily]::InterNetwork } else { [Net.Sockets.AddressFamily]::InterNetworkV6 } >>"%PEXTRA%"
+echo $address = $null >>"%PEXTRA%"
+echo if ($target.Contains(':')) { >>"%PEXTRA%"
+echo     if ($target -notmatch '\A[0-9a-f:.]+(?:%%[0-9]+)?\z' -or -not [Net.IPAddress]::TryParse($target,[ref]$address)) { >>"%PEXTRA%"
+echo         'INVALIDO'; exit >>"%PEXTRA%"
+echo     } >>"%PEXTRA%"
+echo } elseif ($target -match '\A[0-9.]+\z') { >>"%PEXTRA%"
+echo     if ($target -notmatch '\A[0-9]{1,3}(\.[0-9]{1,3}){3}\z') { 'INVALIDO'; exit } >>"%PEXTRA%"
+echo     $octets = [int[]]($target.Split('.')) >>"%PEXTRA%"
+echo     if ($octets -gt 255) { 'INVALIDO'; exit } >>"%PEXTRA%"
+echo     $address = [Net.IPAddress]::Parse($octets -join '.') >>"%PEXTRA%"
+echo } else { >>"%PEXTRA%"
+echo     if ([Net.IPAddress]::TryParse($target,[ref]$address)) { 'INVALIDO'; exit } >>"%PEXTRA%"
+echo     try { >>"%PEXTRA%"
+echo         $name = [Globalization.IdnMapping]::new().GetAscii($target) >>"%PEXTRA%"
+echo     } catch { >>"%PEXTRA%"
+echo         'INVALIDO'; exit >>"%PEXTRA%"
+echo     } >>"%PEXTRA%"
+echo     $label = '[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?' >>"%PEXTRA%"
+echo     if ($name.TrimEnd([char]'.').Length -gt 253 -or $name -notmatch ('\A{0}(\.{0})*\.?\z' -f $label)) { >>"%PEXTRA%"
+echo         'INVALIDO'; exit >>"%PEXTRA%"
+echo     } >>"%PEXTRA%"
+echo     try { >>"%PEXTRA%"
+echo         $addresses = [Net.Dns]::GetHostAddresses($name) >>"%PEXTRA%"
+echo     } catch { >>"%PEXTRA%"
+echo         'DNS'; exit >>"%PEXTRA%"
+echo     } >>"%PEXTRA%"
+echo     if (-not $addresses) { 'DNS'; exit } >>"%PEXTRA%"
+echo     $address = $addresses ^| Where-Object AddressFamily -eq $family ^| Select-Object -First 1 >>"%PEXTRA%"
+echo } >>"%PEXTRA%"
+echo if (-not $address -or $address.AddressFamily -ne $family -or $address.IsIPv4MappedToIPv6) { >>"%PEXTRA%"
+echo     'FAMILIA'; exit >>"%PEXTRA%"
+echo } >>"%PEXTRA%"
+echo $ping = [Net.NetworkInformation.Ping]::new() >>"%PEXTRA%"
+echo try { >>"%PEXTRA%"
+echo     for ($attempt = 0; $attempt -lt 2; $attempt++) { >>"%PEXTRA%"
+echo         $reply = $ping.Send($address,1500) >>"%PEXTRA%"
+echo         if ($reply.Status -eq [Net.NetworkInformation.IPStatus]::Success) { >>"%PEXTRA%"
+echo             'OK {0}' -f $address >>"%PEXTRA%"
+echo             exit >>"%PEXTRA%"
+echo         } >>"%PEXTRA%"
+echo     } >>"%PEXTRA%"
+echo     'SEM_RESPOSTA' >>"%PEXTRA%"
+echo } catch { >>"%PEXTRA%"
+echo     'ERRO' >>"%PEXTRA%"
+echo } finally { >>"%PEXTRA%"
+echo     $ping.Dispose() >>"%PEXTRA%"
+echo } >>"%PEXTRA%"
 goto :eof
 
 :VALIDAR_IP_ROTEADOR
