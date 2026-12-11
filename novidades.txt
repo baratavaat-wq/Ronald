@@ -4,3 +4,6 @@ da problema em enviar alvo, essa atualização e obrigatoria
 - Ping Modem usa o IP informado pelo tecnico.
 - Validacao do endereco e da resposta IPv4 ou IPv6 antes de abrir o Ping Extra.
 - Aviso com opcao de corrigir ou seguir sem o alvo extra.
+- Atualizador usa curl do Windows com PowerShell como alternativa.
+- O arquivo baixado precisa corresponder a versao anunciada no GitHub.
+- Falha ao instalar mostra aviso antes de reiniciar o laudo.
