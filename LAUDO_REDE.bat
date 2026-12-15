@@ -11,7 +11,6 @@ set "ETAPAS_COLETA="
 ::  - ENVIA TUDO PARA O TELEGRAM (texto + ZIP do laudo)
 :: =========================================================
 
-title LAUDO DE REDE v%VER% - por Ronald
 color 0A
 set "AQUI=%~dp0"
 
@@ -24,7 +23,8 @@ set "AQUI=%~dp0"
 ::   Troque so este numero. Tudo abaixo se ajusta sozinho:
 ::   titulo, cabecalhos, telas e a checagem do GitHub.
 :: +=======================================================+
-set "VER=1091"
+set "VER=1092"
+title LAUDO DE REDE v%VER% - por Ronald
 set "VERSAO_LOCAL=%VER%"
 set "RAW_BASE=https://raw.githubusercontent.com/baratavaat-wq/Ronald/main/"
 set "URL_VERSAO=%RAW_BASE%versao.txt"
@@ -349,6 +349,8 @@ goto :eof
 :: =========================================================
 :PERGUNTA_TECNICO
 set "ETAPAS_COLETA="
+set "IP_ROTEADOR_CONFIRMADO="
+set "GW="
 set "TECNICO="
 set "TEC_OK="
 cls
@@ -358,7 +360,7 @@ echo =====================================================
 echo.
 echo  IDENTIFICACAO DO TECNICO
 if defined REFAZER_DADOS_COLETA (
-  echo   [AVISO] Para iniciar, preencha os dados, a duracao e o IP do roteador.
+  echo   [AVISO] Para iniciar, preencha os dados e confirme o IP manual do roteador.
   set "REFAZER_DADOS_COLETA="
 )
 echo  Digite APENAS O PRIMEIRO NOME de quem esta fazendo o teste.
@@ -504,26 +506,37 @@ goto PERGUNTA_MINUTOS
 :DURACAO_CONFIRMADA
 if not "%ETAPAS_COLETA%"=="IDENTIFICADA" goto COLETA_INCOMPLETA
 set /a "QTD_PING=MINUTOS*60" >nul
+cls
 
 :: =========================================================
 :: ABA 1 - IP MANUAL DO ROTEADOR (PING MODEM)
 :: =========================================================
 :PERGUNTA_IP_ROTEADOR
 set "IP_ROTEADOR_DIGITADO="
+set "IP_ROTEADOR_CONFIRMADO="
 set "GW="
+color 0E
 echo.
-echo  ----------------------------------------------------
-echo  ABA 1 - IP DO ROTEADOR PARA O PING MODEM
+echo  ====================================================
+echo  ETAPA OBRIGATORIA - IP DO ROTEADOR PARA O PING MODEM
 echo  Digite o IPv4 do roteador deste atendimento.
 echo  Exemplo: 192.168.1.1
+echo  As janelas de ping so abrem apos sua confirmacao.
+echo  ====================================================
 set /p "IP_ROTEADOR_DIGITADO=  IP do roteador (obrigatorio): "
 if defined IP_ROTEADOR_DIGITADO call :VALIDAR_IP_ROTEADOR
-if defined GW goto IP_ROTEADOR_VALIDADO
+if defined GW goto CONFIRMAR_IP_ROTEADOR
 echo   [AVISO] Digite um IPv4 valido com quatro partes de 0 a 255.
 goto PERGUNTA_IP_ROTEADOR
 
-:IP_ROTEADOR_VALIDADO
-echo   [OK] Ping Modem vai testar %GW%.
+:CONFIRMAR_IP_ROTEADOR
+set "CONFIRMA_IP_ROTEADOR="
+set /p "CONFIRMA_IP_ROTEADOR=  Usar %GW% no Ping Modem? [S] Confirmar  [N] Corrigir: "
+if /i "!CONFIRMA_IP_ROTEADOR!"=="N" goto PERGUNTA_IP_ROTEADOR
+if /i not "!CONFIRMA_IP_ROTEADOR!"=="S" goto CONFIRMAR_IP_ROTEADOR
+set "IP_ROTEADOR_CONFIRMADO=%GW%"
+color 0A
+echo   [OK] Ping Modem vai testar %IP_ROTEADOR_CONFIRMADO%.
 set "GW_TXT=%GW%"
 set "GW_MAC="
 call :OBTER_MAC_ARP
@@ -1255,6 +1268,8 @@ color 0A
 
 :FIM_ABA9
 if not "%ETAPAS_COLETA%"=="CONFIRMADA" goto COLETA_INCOMPLETA
+if not defined IP_ROTEADOR_CONFIRMADO goto COLETA_INCOMPLETA
+if not "%GW%"=="%IP_ROTEADOR_CONFIRMADO%" goto COLETA_INCOMPLETA
 
 :: LOCALIZA OS EXECUTAVEIS (so os que o tecnico quer usar)
 set "SPEEDEXE="
@@ -1610,13 +1625,15 @@ echo } >>"%PVEL%"
 echo exit 0 >>"%PVEL%"
 :INICIAR_MONITORES
 if not "%ETAPAS_COLETA%"=="CONFIRMADA" goto COLETA_INCOMPLETA
+if not defined IP_ROTEADOR_CONFIRMADO goto COLETA_INCOMPLETA
+if not "%GW%"=="%IP_ROTEADOR_CONFIRMADO%" goto COLETA_INCOMPLETA
 call :VERIFICAR_CONEXAO_UNICA "%CONEXAO_INICIAL_ID%"
 if errorlevel 1 goto ENCERRAR_CONEXAO
 break>"%CTL%\heartbeat.flag" 2>nul
 :: ABAS 1 a 6 - PINGS AO VIVO COM BIP
 echo Abrindo as abas de ping com BIP...
 
-start "LAUDO_PING_MODEM"    cmd /d /c color 0A ^& powershell -NoProfile -ExecutionPolicy Bypass -File "%PBEEP%" "%GW%" "%LAUDO%\ping_modem.txt" %LIMITE_ROTEADOR% %QTD_PING% ^& exit 0
+start "LAUDO_PING_MODEM"    cmd /d /c color 0A ^& powershell -NoProfile -ExecutionPolicy Bypass -File "%PBEEP%" "%IP_ROTEADOR_CONFIRMADO%" "%LAUDO%\ping_modem.txt" %LIMITE_ROTEADOR% %QTD_PING% ^& exit 0
 start "LAUDO_PING_INTERNET" cmd /d /c color 0E ^& powershell -NoProfile -ExecutionPolicy Bypass -File "%PBEEP%" "%ALVO_INTERNET%" "%LAUDO%\ping_internet.txt" %LIMITE_INTERNET% %QTD_PING% 4 ^& exit 0
 start "LAUDO_PING_SERVIDOR" cmd /d /c color 0B ^& powershell -NoProfile -ExecutionPolicy Bypass -File "%PBEEP%" "%SERVIDOR%" "%LAUDO%\ping_servidor.txt" %LIMITE_SERVIDOR% %QTD_PING% ^& exit 0
 
@@ -5045,7 +5062,7 @@ echo } >>"%PEXTRA%"
 goto :eof
 
 :VALIDAR_IP_ROTEADOR
-for /f "delims=" %%i in ('powershell -NoProfile -Command "$ip=([string]$env:IP_ROTEADOR_DIGITADO).Trim(); if($ip -match '\A[0-9]{1,3}(\.[0-9]{1,3}){3}\z'){ $partes=[int[]]($ip.Split('.')); if(-not ($partes -gt 255)){ $partes -join '.' } }" 2^>nul') do set "GW=%%i"
+for /f "delims=" %%i in ('powershell -NoProfile -Command "$ip=([string]$env:IP_ROTEADOR_DIGITADO).Trim(); if($ip -match '\A[0-9]{1,3}(\.[0-9]{1,3}){3}\z'){ $partes=[int[]]($ip.Split('.')); if(-not ($partes -gt 255)){ $partes -join '.' } }" ^<nul 2^>nul') do set "GW=%%i"
 goto :eof
 
 :PREPARAR_VOZ
