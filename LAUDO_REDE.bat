@@ -23,7 +23,7 @@ set "AQUI=%~dp0"
 ::   Troque so este numero. Tudo abaixo se ajusta sozinho:
 ::   titulo, cabecalhos, telas e a checagem do GitHub.
 :: +=======================================================+
-set "VER=1092"
+set "VER=1095"
 title LAUDO DE REDE v%VER% - por Ronald
 set "VERSAO_LOCAL=%VER%"
 set "RAW_BASE=https://raw.githubusercontent.com/baratavaat-wq/Ronald/main/"
@@ -264,7 +264,7 @@ echo     if ($ethernet.Count -gt 0 -and $wifi.Count -gt 0) { 'CABO_WIFI'; exit }
 echo     if (($ethernet.Count + $wifi.Count) -gt 1) { 'VARIAS'; exit } >>"%PCONEXAO%"
 echo     if ($ethernet.Count -eq 1) { 'CABO {0}' -f $ethernet[0].ifIndex; exit } >>"%PCONEXAO%"
 echo     if ($wifi.Count -eq 1) { 'WIFI {0}' -f $wifi[0].ifIndex; exit } >>"%PCONEXAO%"
-echo     'SEM_CONEXAO' >>"%PCONEXAO%"
+echo     'INCONCLUSIVO' >>"%PCONEXAO%"
 echo } catch { >>"%PCONEXAO%"
 echo     'ERRO' >>"%PCONEXAO%"
 echo } >>"%PCONEXAO%"
@@ -272,6 +272,7 @@ call :VERIFICAR_CONEXAO_UNICA
 if errorlevel 1 goto ENCERRAR_CONEXAO
 set "CONEXAO_INICIAL_ID=%CONEXAO_ID%"
 set "CONEXAO_INICIAL_TIPO=%CONEXAO_ESTADO%"
+call :ESCOLHER_CONEXAO_TESTE
 call :CARREGAR_CONFIG
 call :CARREGAR_CONFIG_VEL
 call :VERIFICAR_CHAVES
@@ -461,11 +462,14 @@ powershell -NoProfile -Command "$d=[Environment]::GetFolderPath('Desktop'); $lnk
 :PERGUNTA_MINUTOS
 set "MINUTOS="
 set "DURACAO_FORA_PADRAO="
+set "TRIAGEM_RAPIDA="
 echo.
 echo  ----------------------------------------------------
 echo  TEMPO DE TESTE - PREENCHIMENTO OBRIGATORIO
 echo  Tempo recomendado: %MINUTOS_RECOMENDADOS% minutos.
 echo  Digite %MINUTOS_RECOMENDADOS% para usar o tempo recomendado.
+echo  Digite 3 para TRIAGEM RAPIDA de aparelho, com previa a cada 5 s.
+echo  A triagem pula detalhes do adaptador e tracert. Nao aprova o aparelho.
 echo.
 set /p "MINUTOS=  Quantos minutos? "
 if not defined MINUTOS goto DURACAO_INVALIDA
@@ -497,6 +501,7 @@ set /p "CONFIRMA_TEMPO=  Continuar com !MINUTOS! minutos? [S/N, ENTER = voltar]:
 color 0A
 if /i not "!CONFIRMA_TEMPO!"=="S" goto PERGUNTA_MINUTOS
 set "DURACAO_FORA_PADRAO=S"
+if "!MINUTOS!"=="3" set "TRIAGEM_RAPIDA=S"
 goto DURACAO_CONFIRMADA
 
 :DURACAO_INVALIDA
@@ -587,6 +592,8 @@ echo  ----------------------------------------------------
 echo  ABA 6 - PING EXTRA IPv6: IPv6 nao confirmado na checagem inicial.
 
 :FIM_PERGUNTAS
+call :CONFERIR_ALVO_PADRAO 4
+if "%TEM_IPV6%"=="1" if not "%IPV6_CONFIRMADO%"=="1" call :CONFERIR_ALVO_PADRAO 6
 if defined PEXTRA if exist "%PEXTRA%" del /q "%PEXTRA%" >nul 2>&1
 set "PEXTRA="
 if "%TEM_IPV6%"=="1" (set "TXT_IPV6=SIM - alvo: %IPV6_USADO%") else (set "TXT_IPV6=NAO CONFIRMADO - abas IPv6 nao serao abertas")
@@ -594,9 +601,9 @@ if defined ALVO_EXTRA (set "TXT_EXTRA=%ALVO_EXTRA%") else (set "TXT_EXTRA=nao us
 if defined ALVO_EXTRA_IPV6 (set "TXT_EXTRA6=%ALVO_EXTRA_IPV6%") else (set "TXT_EXTRA6=nao usado")
 
 :: =========================================================
-:: DETECCAO DA CONEXAO ATIVA
-::   Wi-Fi 2.4 / 5 / 6 GHz, geracao Wi-Fi 4/5/6/7, ou LAN
-::   Usa a interface confirmada antes de medir.
+:: DADOS DA CONEXAO INFORMADA
+::   Detalhes do Windows, quando disponiveis.
+::   O tipo e a banda usados no laudo vem do menu manual.
 :: =========================================================
 set "PNET=%TEMP%\rede_info.ps1"
 set "PIA=%TEMP%\ia_ask.ps1"
@@ -675,19 +682,19 @@ echo } >>"%PIA%"
 del "%PNET%" >nul 2>&1
 echo param($pasta) >>"%PNET%"
 echo $det = @() >>"%PNET%"
-echo $temLan = $env:CONEXAO_INICIAL_TIPO -eq 'CABO' >>"%PNET%"
-echo $temWifi = $env:CONEXAO_INICIAL_TIPO -eq 'WIFI' >>"%PNET%"
+echo $temLan = $env:CONEXAO_TIPO -eq 'CABO' >>"%PNET%"
+echo $temWifi = $env:CONEXAO_TIPO -eq 'WIFI' >>"%PNET%"
 echo $lanNome = "" >>"%PNET%"
 echo $lanVel = "" >>"%PNET%"
 echo try { >>"%PNET%"
-echo if ($temLan) { >>"%PNET%"
+echo if ($temLan -and $env:CONEXAO_INICIAL_TIPO -eq 'CABO' -and $env:CONEXAO_INICIAL_ID) { >>"%PNET%"
 echo     $a = Get-NetAdapter -InterfaceIndex ([int]$env:CONEXAO_INICIAL_ID) -ErrorAction Stop >>"%PNET%"
 echo     $lanNome = $a.InterfaceDescription >>"%PNET%"
 echo     $lanVel = $a.LinkSpeed >>"%PNET%"
 echo } >>"%PNET%"
 echo } catch {} >>"%PNET%"
 echo $ssid = "" >>"%PNET%"
-echo $banda = "" >>"%PNET%"
+echo $banda = $env:CONEXAO_BANDA >>"%PNET%"
 echo $canal = "" >>"%PNET%"
 echo $radio = "" >>"%PNET%"
 echo $sinal = "" >>"%PNET%"
@@ -697,7 +704,6 @@ echo if ($temWifi) { $wl = netsh wlan show interfaces 2^>$null } >>"%PNET%"
 echo foreach ($l in $wl) { >>"%PNET%"
 echo $t = [string]$l >>"%PNET%"
 echo if ($t -match '(?i)^\s*SSID\s*:\s*(.+)$') { $ssid = $Matches[1].Trim() } >>"%PNET%"
-echo elseif ($t -match '(?i)^\s*(Banda^|Band)\s*:\s*(.+)$') { $banda = $Matches[2].Trim() } >>"%PNET%"
 echo elseif ($t -match '(?i)^\s*(Canal^|Channel)\s*:\s*(.+)$') { $canal = $Matches[2].Trim() } >>"%PNET%"
 echo elseif ($t -match '(?i)(tipo de r.dio^|radio type)\s*:\s*(.+)$') { $radio = $Matches[2].Trim() } >>"%PNET%"
 echo elseif ($t -match '(?i)^\s*(Sinal^|Signal)\s*:\s*(.+)$') { $sinal = $Matches[2].Trim() } >>"%PNET%"
@@ -705,40 +711,34 @@ echo elseif ($t -match '(?i)(recebimento^|receive rate).*:\s*(.+)$') { $rx = $Ma
 echo elseif ($t -match '(?i)(transmiss^|transmit rate).*:\s*(.+)$') { $tx = $Matches[2].Trim() } >>"%PNET%"
 echo } >>"%PNET%"
 echo $sinal = $sinal.TrimEnd([char]37) >>"%PNET%"
-echo if (-not $banda -and $canal -match '^\d+$') { >>"%PNET%"
-echo $c = [int]$canal >>"%PNET%"
-echo if ($c -ge 1 -and $c -le 14) { $banda = '2.4 GHz' } elseif ($c -ge 32) { $banda = '5 GHz' } >>"%PNET%"
-echo if ($banda -and $radio -match '(?i)802\.11(ax^|be)') { $banda = $banda + ' (ou 6 GHz - nao confirmado pelo Windows)' } >>"%PNET%"
-echo } >>"%PNET%"
+echo if (-not $banda) { $banda = 'nao informada' } >>"%PNET%"
+
 echo $ger = 'Wi-Fi ?' >>"%PNET%"
 echo if ($radio -match '(?i)802\.11be') { $ger = 'Wi-Fi 7' } >>"%PNET%"
-echo elseif ($radio -match '(?i)802\.11ax') { $ger = 'Wi-Fi 6' ; if ($banda -match '6') { $ger = 'Wi-Fi 6E' } } >>"%PNET%"
+echo elseif ($radio -match '(?i)802\.11ax') { $ger = 'Wi-Fi 6' ; if ($banda -eq '6 GHz') { $ger = 'Wi-Fi 6E' } } >>"%PNET%"
 echo elseif ($radio -match '(?i)802\.11ac') { $ger = 'Wi-Fi 5' } >>"%PNET%"
 echo elseif ($radio -match '(?i)802\.11n') { $ger = 'Wi-Fi 4' } >>"%PNET%"
 echo elseif ($radio -match '(?i)802\.11g') { $ger = 'Wi-Fi 3' } >>"%PNET%"
 echo $rota = 'desconhecida' >>"%PNET%"
 echo try { >>"%PNET%"
-echo $fi = Find-NetRoute -RemoteIPAddress '8.8.8.8' -ErrorAction Stop ^| Select-Object -First 1 >>"%PNET%"
+echo $fi = Find-NetRoute -RemoteIPAddress $env:ALVO_INTERNET -ErrorAction Stop ^| Select-Object -First 1 >>"%PNET%"
 echo if ($fi.InterfaceIndex -eq [int]$env:CONEXAO_INICIAL_ID) { >>"%PNET%"
-echo     $rota = if ($temLan) { 'LAN' } else { 'Wi-Fi' } >>"%PNET%"
-echo } elseif ($fi.InterfaceIndex) { >>"%PNET%"
+echo     $rota = if ($env:CONEXAO_INICIAL_TIPO -eq 'CABO') { 'LAN' } else { 'Wi-Fi' } >>"%PNET%"
+echo } elseif ($env:CONEXAO_INICIAL_ID -and $fi.InterfaceIndex) { >>"%PNET%"
 echo     $rota = 'outra interface (indice ' + $fi.InterfaceIndex + ')' >>"%PNET%"
 echo } >>"%PNET%"
 echo } catch {} >>"%PNET%"
-echo if ($temWifi) { >>"%PNET%"
-echo     $res = 'Wi-Fi' >>"%PNET%"
-echo     if ($ssid) { $res += ' / ' + $banda + ' / ' + $ger + ' / SSID ' + $ssid + ' / canal ' + $canal + ' / sinal ' + $sinal + ([char]37) } >>"%PNET%"
-echo } >>"%PNET%"
-echo elseif ($temLan) { $res = 'LAN por cabo / ' + $lanVel } >>"%PNET%"
-echo else { $res = 'Nenhuma conexao ativa detectada' } >>"%PNET%"
+
 echo $det += '===== CONEXAO USADA NO TESTE =====' >>"%PNET%"
-echo $det += 'Resumo .........: ' + $res >>"%PNET%"
+echo $det += 'Resumo .........: ' + $env:CONEXAO >>"%PNET%"
+echo $det += 'Origem .........: informada pelo tecnico' >>"%PNET%"
 echo $det += 'Rota ativa .....: ' + $rota >>"%PNET%"
 echo $det += '' >>"%PNET%"
-echo $det += '--- Wi-Fi ---' >>"%PNET%"
 echo if ($temWifi) { >>"%PNET%"
+echo $det += '--- Wi-Fi ---' >>"%PNET%"
+echo $det += 'Banda informada : ' + $banda >>"%PNET%"
+echo if ($ssid) { >>"%PNET%"
 echo $det += 'SSID ...........: ' + $ssid >>"%PNET%"
-echo $det += 'Banda ..........: ' + $banda >>"%PNET%"
 echo $det += 'Geracao ........: ' + $ger >>"%PNET%"
 echo $det += 'Tipo de radio ..: ' + $radio >>"%PNET%"
 echo $det += 'Canal ..........: ' + $canal >>"%PNET%"
@@ -747,23 +747,28 @@ echo $det += 'Obs: valor de QUALIDADE do sinal reportado pelo Windows, nao e dBm
 echo $det += 'Para dBm exato use o medidor do proprio aparelho.' >>"%PNET%"
 echo $det += 'Taxa Rx ........: ' + $rx + ' Mbps' >>"%PNET%"
 echo $det += 'Taxa Tx ........: ' + $tx + ' Mbps' >>"%PNET%"
-echo } else { $det += 'Wi-Fi ..........: nao conectado' } >>"%PNET%"
+echo } else { $det += 'Detalhes do Wi-Fi indisponiveis no Windows.' } >>"%PNET%"
+echo } >>"%PNET%"
 echo $det += '' >>"%PNET%"
-echo $det += '--- LAN por cabo ---' >>"%PNET%"
 echo if ($temLan) { >>"%PNET%"
+echo $det += '--- LAN por cabo ---' >>"%PNET%"
+echo if ($lanNome -or $lanVel) { >>"%PNET%"
 echo $det += 'Placa ..........: ' + $lanNome >>"%PNET%"
 echo $det += 'Velocidade .....: ' + $lanVel >>"%PNET%"
 echo try { Set-Content -Path (Join-Path $pasta '_link.txt') -Value @(('LINKSPEED=' + $lanVel),('NOME_ADAPTADOR=' + $lanNome)) -Encoding UTF8 } catch {} >>"%PNET%"
-echo } else { $det += 'LAN ............: nao conectada' } >>"%PNET%"
+echo } else { $det += 'Detalhes do cabo indisponiveis no Windows.' } >>"%PNET%"
+echo } >>"%PNET%"
 echo Set-Content -Path (Join-Path $pasta "CONEXAO.txt") -Value $det -Encoding UTF8 >>"%PNET%"
-echo Write-Output $res >>"%PNET%"
-
-set "CONEXAO="
-echo Detectando a conexao usada no teste...
-for /f "delims=" %%i in ('powershell -NoProfile -ExecutionPolicy Bypass -File "%PNET%" "%LAUDO%"') do set "CONEXAO=%%i"
-if not defined CONEXAO set "CONEXAO=nao detectada"
+(
+  echo ===== CONEXAO USADA NO TESTE =====
+  echo Resumo .........: %CONEXAO%
+  echo Origem .........: informada pelo tecnico
+) >"%LAUDO%\CONEXAO.txt"
+if not defined TRIAGEM_RAPIDA powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%PNET%" "%LAUDO%" <nul >nul 2>&1
+if defined TRIAGEM_RAPIDA echo Triagem rapida. Consulta detalhada do adaptador dispensada.>>"%LAUDO%\CONEXAO.txt"
 set "BANDA24=N"
-echo "%CONEXAO%" | find "2.4" >nul && set "BANDA24=S"
+if "%CONEXAO_BANDA%"=="2.4 GHz" set "BANDA24=S"
+
 if /i "%BANDA24%"=="S" (
   echo.
   echo   -----------------------------------------------------
@@ -788,7 +793,7 @@ echo =====================================================
 echo.
 echo  Pasta do laudo    : %LAUDO%
 echo  CONEXAO           : %CONEXAO%
-echo  TEMPO DE TESTE    : %MINUTOS% minutos   ^(%QTD_PING% pings^)
+echo  TEMPO PLANEJADO   : %MINUTOS% minutos
 echo  Telegram          : %TG_ENVIAR%
 echo.
 echo  ABA1 Roteador     : %GW%   ^(manual, limite %LIMITE_ROTEADOR% ms^)
@@ -798,7 +803,7 @@ echo  ABA3 Servidor     : %SERVIDOR%   ^(limite %LIMITE_SERVIDOR% ms^)
 echo  ABA4 Extra IPv4   : %TXT_EXTRA%
 echo  ABA5 IPv6         : %TXT_IPV6%
 echo  ABA6 Extra IPv6   : %TXT_EXTRA6%
-echo  ABA7 Speed: %INTERVALO_SPEED%s   Voz: %VOZ_MODO%
+echo  Voz: %VOZ_MODO%
 if /i "%FAST_ATIVAR%"=="sim" echo  ABA8 Fast: %INTERVALO_FAST%s
 echo.
 
@@ -814,9 +819,10 @@ echo CLIENTE        : %CLIENTE%
 echo O.S.           : %OS_ID%
 if defined APARELHO echo APARELHO       : !APARELHO!
 echo PERFIL DE PERDA: GLOBAL
-echo CONEXAO        : %CONEXAO%
+echo CONEXAO        : %CONEXAO% ^(informada pelo tecnico^)
 echo DURACAO        : %MINUTOS% minutos ^(planejado^)
 if defined DURACAO_FORA_PADRAO echo TEMPO FORA DO RECOMENDADO confirmado pelo tecnico.
+if defined TRIAGEM_RAPIDA echo TRIAGEM RAPIDA: previa de 3 min, sem detalhes do adaptador e sem tracert.
 echo COMPUTADOR     : %COMPUTERNAME%
 echo USUARIO        : %USERNAME%
 echo ROTEADOR       : %GW_TXT% ^(IP informado pelo tecnico^)
@@ -848,50 +854,7 @@ echo.
 :: =========================================================
 echo.
 echo  ----------------------------------------------------
-:: =========================================================
-:: VERIFICA OS ALVOS PADRAO (2 pings cada)
-::   se responder, nem aparece na tela
-::   se falhar, mostra e deixa o tecnico corrigir na hora
-:: =========================================================
-:CHECA_INTERNET
-ping -n 2 -w 1500 "%ALVO_INTERNET%" >nul 2>&1
-if not errorlevel 1 goto CHECA_ALVO_IPV6
-color 0E
-echo.
-echo   -----------------------------------------------------
-echo   ALVO DE INTERNET nao respondeu: %ALVO_INTERNET%
-echo   Pode estar fora do ar ou bloqueando ping.
-echo   Exemplos: 8.8.8.8 / 1.1.1.1 / 9.9.9.9
-echo   -----------------------------------------------------
-set "NOVO_ALVO="
-set /p "NOVO_ALVO=  Novo alvo (ENTER = manter assim): "
-color 0A
-if not defined NOVO_ALVO goto CHECA_ALVO_IPV6
-set "ALVO_INTERNET=%NOVO_ALVO:"=%"
-goto CHECA_INTERNET
-
-:CHECA_SERVIDOR
-:: verificacao do SERVIDOR removida a pedido - editar o IP no topo do script
-
-:CHECA_ALVO_IPV6
-if "%IPV6_CONFIRMADO%"=="1" goto FIM_CHECA_ALVOS
-if not "%TEM_IPV6%"=="1" goto FIM_CHECA_ALVOS
-ping -6 -n 2 -w 1500 "%ALVO_IPV6%" >nul 2>&1
-if not errorlevel 1 goto FIM_CHECA_ALVOS
-color 0E
-echo.
-echo   -----------------------------------------------------
-echo   ALVO IPv6 nao respondeu: %ALVO_IPV6%
-echo   Exemplos: google.com / 2001:4860:4860::8888
-echo   -----------------------------------------------------
-set "NOVO_ALVO="
-set /p "NOVO_ALVO=  Novo alvo IPv6 (ENTER = manter assim): "
-color 0A
-if not defined NOVO_ALVO goto FIM_CHECA_ALVOS
-set "ALVO_IPV6=%NOVO_ALVO:"=%"
-set "IPV6_USADO=%ALVO_IPV6%"
-goto CHECA_ALVO_IPV6
-:FIM_CHECA_ALVOS
+:: Os destinos ja foram conferidos antes de gerar o resumo.
 
 echo  TESTES DE VELOCIDADE (opcionais)
 echo.
@@ -911,9 +874,13 @@ echo   Um intervalo maior da mais amostras de ping entre as rodadas.
 set "RESP_INT="
 set /p "RESP_INT=  Intervalo em segundos (ENTER = %INTERVALO_SPEED%): "
 if not defined RESP_INT goto FIM_INT_SPEED
-echo %RESP_INT%| findstr /r "^[0-9][0-9]*$" >nul || goto INT_SPEED
-set "INTERVALO_SPEED=%RESP_INT%"
-if %INTERVALO_SPEED% LSS 5 set "INTERVALO_SPEED=5"
+set "VALIDO_INT="
+for /f %%n in ('powershell -NoProfile -NonInteractive -Command "$n=0; if($env:RESP_INT -match '\A[0-9]+\z' -and [int]::TryParse($env:RESP_INT,[ref]$n)){ [Math]::Max(5,$n) }" 2^>nul') do set "VALIDO_INT=%%n"
+if not defined VALIDO_INT (
+  echo   [AVISO] Digite segundos inteiros validos ou ENTER para o padrao.
+  goto INT_SPEED
+)
+set "INTERVALO_SPEED=%VALIDO_INT%"
 echo   Intervalo do SPEEDTEST: %INTERVALO_SPEED%s
 :FIM_INT_SPEED
 
@@ -956,6 +923,8 @@ echo   Mantendo os dois, com uma rodada de cada vez.
 :COR_DOIS
 color 0A
 :FIM_DOIS
+if /i "%USAR_SPEED%"=="S" (echo SPEEDTEST      : solicitado, intervalo de %INTERVALO_SPEED% s entre rodadas.) >>"%LAUDO%\RESUMO.txt"
+if /i not "%USAR_SPEED%"=="S" (echo SPEEDTEST      : nao solicitado.) >>"%LAUDO%\RESUMO.txt"
 echo.
 
 :: =========================================================
@@ -1304,7 +1273,7 @@ if /i "%SATURA%"=="S" (
   echo.
   echo   -----------------------------------------------------
   echo   AVISO SOBRE O TESTE DE VELOCIDADE
-  echo   Conexao detectada: %CONEXAO%
+  echo   Conexao informada: %CONEXAO%
   echo.
   echo   Os pings comecam primeiro para registrar uma referencia.
   echo   Durante a rodada o teste usa banda e pode elevar o ping.
@@ -1456,7 +1425,7 @@ echo     } >>"%PBEEP%"
 echo     if ($line -match '(?i)(falha ger^|general fail^|transmit fail^|falha na transmiss)') { >>"%PBEEP%"
 echo         return [pscustomobject]@{Kind='SendError'; Rtt=$null} >>"%PBEEP%"
 echo     } >>"%PBEEP%"
-echo     if ($line -match '(?i)(esgotad^|timed out^|inacess^|unreachable^|TTL expired^|tempo de vida excedido)') { >>"%PBEEP%"
+echo     if ($line -match '(?i)(esgotad^|timed out^|inacess^|unreachable^|TTL expir(?:ed^|ad[oa])^|tempo de vida excedido)') { >>"%PBEEP%"
 echo         return [pscustomobject]@{Kind='NoReply'; Rtt=$null} >>"%PBEEP%"
 echo     } >>"%PBEEP%"
 echo     if ($line -match '(?i)\b(?:time^|tempo^|tiempo^|temps^|zeit^|tijd^|czas^|timp)\s*[=^<]\s*([0-9]+)\s*ms\b') { >>"%PBEEP%"
@@ -1501,12 +1470,12 @@ echo } >>"%PBEEP%"
 echo if ($emSat) { return } >>"%PBEEP%"
 echo if ($sample.Kind -eq 'NoReply') { >>"%PBEEP%"
 echo     $stats.Timeout++ >>"%PBEEP%"
-echo     [console]::beep(2200,500) >>"%PBEEP%"
-echo     [console]::beep(2200,500) >>"%PBEEP%"
+echo     try { [console]::beep(2200,500) } catch {} >>"%PBEEP%"
+echo     try { [console]::beep(2200,500) } catch {} >>"%PBEEP%"
 echo     Write-Host '   *** SEM RESPOSTA ICMP ***' -ForegroundColor Red >>"%PBEEP%"
 echo } elseif ($sample.Kind -eq 'Reply' -and $sample.Rtt -ge $limite) { >>"%PBEEP%"
 echo     $stats.High++ >>"%PBEEP%"
-echo     [console]::beep(1600,400) >>"%PBEEP%"
+echo     try { [console]::beep(1600,400) } catch {} >>"%PBEEP%"
 echo     Write-Host ('   *** PING ALTO ' + $sample.Rtt + 'ms ***') -ForegroundColor Yellow >>"%PBEEP%"
 echo } >>"%PBEEP%"
 echo } >>"%PBEEP%"
@@ -1522,11 +1491,48 @@ set "PWAIT=%TEMP%\aguardar_%STAMP%_%RANDOM%.ps1"
 del "%PWAIT%" >nul 2>&1
 echo param($segundos, $gw, $alvo, $mins, $tec, $conx, $controlFolder) >>"%PWAIT%"
 echo if (-not $segundos) { $segundos = 900 } >>"%PWAIT%"
-echo [Console]::TreatControlCAsInput = $true >>"%PWAIT%"
+echo $keys=$false; try { if (-not [Console]::IsInputRedirected) { $oldKeys=[Console]::TreatControlCAsInput; [Console]::TreatControlCAsInput=$true; $keys=$true } } catch {} >>"%PWAIT%"
 echo $hb = Join-Path $controlFolder 'heartbeat.flag' >>"%PWAIT%"
 echo $fim = (Get-Date).AddSeconds([int]$segundos) >>"%PWAIT%"
 echo $ini = Get-Date >>"%PWAIT%"
 echo $durFile = Join-Path $controlFolder 'tempo_seg.txt' >>"%PWAIT%"
+echo function Get-LaudoPingSample([string]$line) { >>"%PWAIT%"
+echo     if ($line -match '(?i)(encontrar o host^|find host^|unknown host^|could not resolve)') { >>"%PWAIT%"
+echo         return [pscustomobject]@{Kind='DnsError'; Rtt=$null} >>"%PWAIT%"
+echo     } >>"%PWAIT%"
+echo     if ($line -match '(?i)(falha ger^|general fail^|transmit fail^|falha na transmiss)') { >>"%PWAIT%"
+echo         return [pscustomobject]@{Kind='SendError'; Rtt=$null} >>"%PWAIT%"
+echo     } >>"%PWAIT%"
+echo     if ($line -match '(?i)(esgotad^|timed out^|inacess^|unreachable^|TTL expir(?:ed^|ad[oa])^|tempo de vida excedido)') { >>"%PWAIT%"
+echo         return [pscustomobject]@{Kind='NoReply'; Rtt=$null} >>"%PWAIT%"
+echo     } >>"%PWAIT%"
+echo     if ($line -match '(?i)\b(?:time^|tempo^|tiempo^|temps^|zeit^|tijd^|czas^|timp)\s*[=^<]\s*([0-9]+)\s*ms\b') { >>"%PWAIT%"
+echo         return [pscustomobject]@{Kind='Reply'; Rtt=[int]$Matches[1]} >>"%PWAIT%"
+echo     } >>"%PWAIT%"
+echo } >>"%PWAIT%"
+echo function Get-QuickView([string]$file,[string]$target) { >>"%PWAIT%"
+echo     $sent=0; $lost=0; $errors=0; $sat=0; $satLost=0 >>"%PWAIT%"
+echo     try { >>"%PWAIT%"
+echo         foreach ($line in [IO.File]::ReadAllLines($file)) { >>"%PWAIT%"
+echo             $sample=Get-LaudoPingSample $line >>"%PWAIT%"
+echo             if (-not $sample) { continue } >>"%PWAIT%"
+echo             if ($sample.Kind -in @('SendError','DnsError')) { $errors++; continue } >>"%PWAIT%"
+echo             $sent++ >>"%PWAIT%"
+echo             $underLoad=$line.StartsWith('[SAT]') >>"%PWAIT%"
+echo             if ($underLoad) { $sat++ } >>"%PWAIT%"
+echo             if ($sample.Kind -eq 'NoReply') { >>"%PWAIT%"
+echo                 $lost++ >>"%PWAIT%"
+echo                 if ($underLoad) { $satLost++ } >>"%PWAIT%"
+echo             } >>"%PWAIT%"
+echo         } >>"%PWAIT%"
+echo     } catch { return ('  '+$target+': aguardando log') } >>"%PWAIT%"
+echo     if (-not $sent) { return ('  '+$target+': sem amostras. Erros locais: '+$errors) } >>"%PWAIT%"
+echo     $pct=100.0*$lost/$sent >>"%PWAIT%"
+echo     $phase=if ($sat) { [string]$satLost+'/'+$sat } else { 'n/d' } >>"%PWAIT%"
+echo     return ('  {0}: perda {1}/{2} ({3:0.00}%%). Em SAT: {4}. Erros locais: {5}' -f $target,$lost,$sent,$pct,$phase,$errors) >>"%PWAIT%"
+echo } >>"%PWAIT%"
+echo $quick=($env:TRIAGEM_RAPIDA -eq 'S') >>"%PWAIT%"
+echo $nextView=[datetime]::MinValue >>"%PWAIT%"
 echo try { >>"%PWAIT%"
 echo while ((Get-Date) -lt $fim) { >>"%PWAIT%"
 echo try { Set-Content -Path $hb -Value ([string](Get-Date).Ticks) -ErrorAction SilentlyContinue } catch {} >>"%PWAIT%"
@@ -1543,13 +1549,25 @@ echo Write-Host ("  Internet : " + $alvo) >>"%PWAIT%"
 echo Write-Host ("  Conexao  : " + $conx) >>"%PWAIT%"
 echo Write-Host ("  Teste de : " + $mins + " minutos") >>"%PWAIT%"
 echo Write-Host ("  TEMPO RESTANTE: " + ("{0:00}:{1:00}" -f $m, $s)) >>"%PWAIT%"
-echo Write-Host ("") >>"%PWAIT%"
+echo if ($quick) { >>"%PWAIT%"
+echo     if ((Get-Date) -ge $nextView) { >>"%PWAIT%"
+echo         $dir=Split-Path $controlFolder -Parent >>"%PWAIT%"
+echo         $viewRouter=Get-QuickView (Join-Path $dir 'ping_modem.txt') 'Roteador' >>"%PWAIT%"
+echo         $viewWeb=Get-QuickView (Join-Path $dir 'ping_internet.txt') 'Internet' >>"%PWAIT%"
+echo         $nextView=(Get-Date).AddSeconds(5) >>"%PWAIT%"
+echo     } >>"%PWAIT%"
+echo     Write-Host '  TRIAGEM RAPIDA - previa a cada 5 s. Confirme em 30 minutos.' -ForegroundColor Yellow >>"%PWAIT%"
+echo     Write-Host $viewRouter >>"%PWAIT%"
+echo     Write-Host $viewWeb >>"%PWAIT%"
+echo } >>"%PWAIT%"
+echo if ($keys) { >>"%PWAIT%"
 echo Write-Host "  Aperte F para encerrar agora e gerar o laudo." -ForegroundColor Green >>"%PWAIT%"
-echo Write-Host "  Ctrl+C aborta tudo e NAO gera laudo nem envia nada." -ForegroundColor Yellow >>"%PWAIT%"
+echo Write-Host "  Nesta janela, Ctrl+C tambem encerra e gera o laudo." -ForegroundColor Yellow >>"%PWAIT%"
+echo } else { Write-Host '  Teclado indisponivel. Encerramento automatico no fim do tempo.' } >>"%PWAIT%"
 echo Write-Host "=====================================================" >>"%PWAIT%"
 echo $t0 = Get-Date >>"%PWAIT%"
 echo while (((Get-Date) - $t0).TotalMilliseconds -lt 1000) { >>"%PWAIT%"
-echo if ([Console]::KeyAvailable) { >>"%PWAIT%"
+echo if ($keys -and [Console]::KeyAvailable) { >>"%PWAIT%"
 echo $k = [Console]::ReadKey($true) >>"%PWAIT%"
 echo if ($k.Key -eq 'F') { return } >>"%PWAIT%"
 echo if (($k.Modifiers -band [ConsoleModifiers]::Control) -and ($k.Key -eq 'C')) { return } >>"%PWAIT%"
@@ -1558,6 +1576,7 @@ echo Start-Sleep -Milliseconds 80 >>"%PWAIT%"
 echo } >>"%PWAIT%"
 echo } >>"%PWAIT%"
 echo } finally { >>"%PWAIT%"
+echo if ($keys) { try { [Console]::TreatControlCAsInput=$oldKeys } catch {} } >>"%PWAIT%"
 echo $dec = [int][math]::Round(((Get-Date) - $ini).TotalSeconds) >>"%PWAIT%"
 echo try { [System.IO.File]::WriteAllText($durFile, [string]$dec) } catch {} >>"%PWAIT%"
 echo } >>"%PWAIT%"
@@ -1627,7 +1646,7 @@ echo exit 0 >>"%PVEL%"
 if not "%ETAPAS_COLETA%"=="CONFIRMADA" goto COLETA_INCOMPLETA
 if not defined IP_ROTEADOR_CONFIRMADO goto COLETA_INCOMPLETA
 if not "%GW%"=="%IP_ROTEADOR_CONFIRMADO%" goto COLETA_INCOMPLETA
-call :VERIFICAR_CONEXAO_UNICA "%CONEXAO_INICIAL_ID%"
+call :VERIFICAR_CONEXAO_UNICA INICIAR
 if errorlevel 1 goto ENCERRAR_CONEXAO
 break>"%CTL%\heartbeat.flag" 2>nul
 :: ABAS 1 a 6 - PINGS AO VIVO COM BIP
@@ -1986,7 +2005,7 @@ goto ABA9_SEM_JANELA
 start "LAUDO_SERVIDOR" cmd /d /c color 03 ^& powershell -NoProfile -ExecutionPolicy Bypass -File "%PSRV%" "%SRV_URL%" "%SRV_LOGIN%" "%SRV_SENHA%" "%SRV_MBPS%" "%SRV_MBPS_UP%" "%SRV_DIRECAO%" "%SRV_LOG1%" "%SRV_CONEX_DL%" "%SRV_CONEX_UP%" "%SRV_BLOCO%" ^& exit 0
 :ABA9_SEM_JANELA
 
-:: ESPERA (F encerra na hora e gera o laudo; Ctrl+C aborta sem laudo)
+:: ESPERA - F ou Ctrl+C durante a contagem finalizam a coleta.
 powershell -NoProfile -ExecutionPolicy Bypass -File "%PWAIT%" %QTD_PING% "%GW%" "%ALVO_INTERNET%" "%MINUTOS%" "%TECNICO%" "%CONEXAO%" "%CTL%"
 
 :: =========================================================
@@ -1998,13 +2017,17 @@ echo Encerrando testes e gerando laudo tecnico...
 rem ---- duracao REAL do teste (le o que o contador PWAIT gravou) ----
 rem   se o tecnico apertar F e encerrar antes, o laudo mostra o tempo
 rem   que REALMENTE rodou, e nao o tempo pedido la no inicio.
+set "DUR_REAL=nao registrada"
 set "SEG_REAIS="
-if exist "%CTL%\tempo_seg.txt" set /p SEG_REAIS=<"%CTL%\tempo_seg.txt"
-if defined SEG_REAIS for /f "delims=0123456789" %%z in ("%SEG_REAIS%") do set "SEG_REAIS="
-if not defined SEG_REAIS set /a "SEG_REAIS=%QTD_PING%"
-set /a "MIN_REAIS=SEG_REAIS/60"
-set /a "SEG_RESTO=SEG_REAIS-(MIN_REAIS*60)"
-set "DUR_REAL=%MIN_REAIS% min %SEG_RESTO% s"
+if exist "%CTL%\tempo_seg.txt" set /p "SEG_REAIS=" <"%CTL%\tempo_seg.txt"
+set "RESTO_SEG=!SEG_REAIS!"
+for %%D in (0 1 2 3 4 5 6 7 8 9) do if defined RESTO_SEG set "RESTO_SEG=!RESTO_SEG:%%D=!"
+if defined RESTO_SEG set "SEG_REAIS="
+if "!SEG_REAIS:~0,1!"=="0" if not "!SEG_REAIS!"=="0" set "SEG_REAIS="
+if defined SEG_REAIS if "!SEG_REAIS:~9!"=="" (
+  set /a "MIN_REAIS=SEG_REAIS/60, SEG_RESTO=SEG_REAIS-(MIN_REAIS*60)"
+  set "DUR_REAL=!MIN_REAIS! min !SEG_RESTO! s"
+)
 del "%CTL%\tempo_seg.txt" >nul 2>&1
 echo Encerrando testes e aguardando a gravacao dos logs...
 set "PFIM=%TEMP%\lr_finalizar_%STAMP%_%RANDOM%.ps1"
@@ -2075,12 +2098,13 @@ echo         $m=[regex]::Match($block,'(?im)^^\s*(?:Idle Latency^|Latency^|Ping)
 echo         if($m.Success){$idle=Number $m.Groups[1].Value;if($m.Groups[2].Success){$jitter=Number $m.Groups[2].Value}} >>"%PMET%"
 echo         $m=[regex]::Match($block,'(?im)^^\s*Packet Loss:\s*([0-9]+(?:[.,][0-9]+)?)\s*%%') >>"%PMET%"
 echo         if($m.Success){$loss=Number $m.Groups[1].Value} >>"%PMET%"
-echo         if($dl.Success){ >>"%PMET%"
+echo         $inverted=($dl.Success -and $ul.Success -and $ul.Index -lt $dl.Index) >>"%PMET%"
+echo         if($dl.Success -and -not $inverted){ >>"%PMET%"
 echo             $end=if($ul.Success){$ul.Index}else{$block.Length} >>"%PMET%"
 echo             $m=[regex]::Match($block.Substring($dl.Index+$dl.Length,$end-($dl.Index+$dl.Length)),'(?m)^^\s*([0-9]+(?:[.,][0-9]+)?)\s*ms\s*\(jitter:') >>"%PMET%"
 echo             if($m.Success){$dlLatency=Number $m.Groups[1].Value} >>"%PMET%"
 echo         } >>"%PMET%"
-echo         if($ul.Success){ >>"%PMET%"
+echo         if($ul.Success -and -not $inverted){ >>"%PMET%"
 echo             $m=[regex]::Match($block.Substring($ul.Index+$ul.Length),'(?m)^^\s*([0-9]+(?:[.,][0-9]+)?)\s*ms\s*\(jitter:') >>"%PMET%"
 echo             if($m.Success){$ulLatency=Number $m.Groups[1].Value} >>"%PMET%"
 echo         } >>"%PMET%"
@@ -2090,6 +2114,7 @@ echo         $complete=($null -ne $download -and $null -ne $upload) >>"%PMET%"
 echo         if($source[0] -eq 'FAST'){$complete=($null -ne $download)} >>"%PMET%"
 echo         if($block -match '\[RODADA INTERROMPIDA\]'){$status='PARCIAL - INTERROMPIDA'} >>"%PMET%"
 echo         elseif($block -match '\[RODADA COM ERRO'){$status='ERRO'} >>"%PMET%"
+echo         elseif($inverted){$status='PARCIAL - ORDEM DE METRICAS INVALIDA'} >>"%PMET%"
 echo         elseif($complete -and ($url -or $block -match '\[RODADA CONCLUIDA codigo=0\]')){$status='CONCLUIDA'} >>"%PMET%"
 echo         elseif($null -ne $download -or $null -ne $upload){$status='PARCIAL - SEM CONFIRMACAO DE CONCLUSAO'} >>"%PMET%"
 echo         $row=[pscustomobject]@{fonte=$source[0];rodada=$round;status=$status;download_mbps=$download;upload_mbps=$upload;latencia_ociosa_ms=$idle;jitter_ocioso_ms=$jitter;latencia_download_ms=$dlLatency;latencia_upload_ms=$ulLatency;perda_percentual=$loss;url=$url} >>"%PMET%"
@@ -2266,17 +2291,17 @@ echo     } >>"%PFALA%"
 echo     if ($line -match '(?i)(falha ger^|general fail^|transmit fail^|falha na transmiss)') { >>"%PFALA%"
 echo         return [pscustomobject]@{Kind='SendError'; Rtt=$null} >>"%PFALA%"
 echo     } >>"%PFALA%"
-echo     if ($line -match '(?i)(esgotad^|timed out^|inacess^|unreachable^|TTL expired^|tempo de vida excedido)') { >>"%PFALA%"
+echo     if ($line -match '(?i)(esgotad^|timed out^|inacess^|unreachable^|TTL expir(?:ed^|ad[oa])^|tempo de vida excedido)') { >>"%PFALA%"
 echo         return [pscustomobject]@{Kind='NoReply'; Rtt=$null} >>"%PFALA%"
 echo     } >>"%PFALA%"
-echo     if ($line -match '(?i)\b(?:time^|tempo^|tiempo^|temps^|zeit^|tijd^|czas^|timp)\s*[=^<]\s*([0-9]+)\s*ms\b') { >>"%PFALA%"
-echo         return [pscustomobject]@{Kind='Reply'; Rtt=[int]$Matches[1]} >>"%PFALA%"
+echo     if ($line -match '(?i)\b(?:time^|tempo^|tiempo^|temps^|zeit^|tijd^|czas^|timp)\s*([=^<])\s*([0-9]+)\s*ms\b') { >>"%PFALA%"
+echo         return [pscustomobject]@{Kind='Reply'; Rtt=[int]$Matches[2]; BelowMs=($Matches[1] -eq '^<' -and $Matches[2] -eq '1')} >>"%PFALA%"
 echo     } >>"%PFALA%"
 echo } >>"%PFALA%"
 echo function New-LaudoPingPeriod { >>"%PFALA%"
 echo     return @{ >>"%PFALA%"
 echo         N=0; R=0; P=0; Seq=0; Raj=0; Rajadas=0; Alternadas=0; UltimaPerda=0 >>"%PFALA%"
-echo         Envio=0; Dns=0; Picos=0; Variacao=0.0; ParesRtt=0; RttAnterior=$null >>"%PFALA%"
+echo         BelowMs=0; Envio=0; Dns=0; Picos=0; Variacao=0.0; ParesRtt=0; RttAnterior=$null >>"%PFALA%"
 echo         Lat=[System.Collections.Generic.List[int]]::new() >>"%PFALA%"
 echo     } >>"%PFALA%"
 echo } >>"%PFALA%"
@@ -2324,6 +2349,7 @@ echo                     $period.N++ >>"%PFALA%"
 echo                     $period.R++ >>"%PFALA%"
 echo                     $period.Seq = 0 >>"%PFALA%"
 echo                     $period.Lat.Add($sample.Rtt) >>"%PFALA%"
+echo                     if ($sample.BelowMs) { $period.BelowMs++ } >>"%PFALA%"
 echo                     if ($sample.Rtt -ge $limite) { $period.Picos++ } >>"%PFALA%"
 echo                     if ($null -ne $period.RttAnterior) { >>"%PFALA%"
 echo                         $period.Variacao += [math]::Abs($sample.Rtt - $period.RttAnterior) >>"%PFALA%"
@@ -2360,16 +2386,16 @@ echo if ($fora.R -gt 0) { >>"%PFALA%"
 echo     $st = $fora.Lat ^| Measure-Object -Minimum -Maximum -Average >>"%PFALA%"
 echo     $pminA[$i] = [int]$st.Minimum >>"%PFALA%"
 echo     $pmaxA[$i] = [int]$st.Maximum >>"%PFALA%"
-echo     $pmedA[$i] = [math]::Round($st.Average) >>"%PFALA%"
+echo $pmedA[$i] = [double]$st.Average >>"%PFALA%"
 echo     $ord = @($fora.Lat ^| Sort-Object) >>"%PFALA%"
 echo     $middle = [int][math]::Floor($ord.Count / 2) >>"%PFALA%"
 echo     if ($ord.Count %% 2 -eq 1) { >>"%PFALA%"
 echo         $pmedianA[$i] = $ord[$middle] >>"%PFALA%"
 echo     } else { >>"%PFALA%"
-echo         $pmedianA[$i] = [int][math]::Round(($ord[$middle - 1] + $ord[$middle]) / 2) >>"%PFALA%"
+echo         $pmedianA[$i] = ($ord[$middle - 1] + $ord[$middle]) / 2.0 >>"%PFALA%"
 echo     } >>"%PFALA%"
 echo } >>"%PFALA%"
-echo if ($fora.ParesRtt -gt 0) { $jitA[$i] = [math]::Round($fora.Variacao / $fora.ParesRtt,1) } >>"%PFALA%"
+echo if ($fora.ParesRtt -gt 0) { $jitA[$i] = $fora.Variacao / $fora.ParesRtt } >>"%PFALA%"
 echo $toTA[$i] = $toT; $envTA[$i] = $envT; $toA[$i] = $to; $envA[$i] = $env >>"%PFALA%"
 echo $respA[$i] = $fora.R; $hiA[$i] = $fora.Picos; $rajGA[$i] = $rajG; $rajMaxA[$i] = $rajMax >>"%PFALA%"
 echo $altA[$i] = $alt; $dnsA[$i] = $dns; $envioA[$i] = $envio; $pctA[$i] = $pct >>"%PFALA%"
@@ -2383,9 +2409,31 @@ echo elseif ($rajMax -ge 3 -or ($rajMax -eq 2 -and ($env -lt 600 -or $pct -ge 1 
 echo elseif ($rajMax -eq 2 -or $alt -ge 3) { $evA[$i] = 2 } >>"%PFALA%"
 echo else { $evA[$i] = 1 } >>"%PFALA%"
 echo } >>"%PFALA%"
-echo $nForte = 0; $nMod = 0; $nIsoPerda = 0; $nExtTest = 0 >>"%PFALA%"
-echo for ($j = 1; $j -le 5; $j = $j + 1) { if ($evA[$j] -ge 0) { $nExtTest = $nExtTest + 1; if ($evA[$j] -eq 3) { $nForte = $nForte + 1 } elseif ($evA[$j] -eq 2) { $nMod = $nMod + 1 } elseif ($evA[$j] -eq 1 -and $toA[$j] -gt 0) { $nIsoPerda = $nIsoPerda + 1 } } } >>"%PFALA%"
-echo $consenso = (($nForte + $nMod) -ge 2) >>"%PFALA%"
+echo function Test-IncludedTarget([int]$index) { >>"%PFALA%"
+echo     return ($index -notin @(3,5) -or $ipv6Conta -eq '1') >>"%PFALA%"
+echo } >>"%PFALA%"
+echo function Format-Metric($value) { >>"%PFALA%"
+echo     if ($null -eq $value -or $value -lt 0) { return '-' } >>"%PFALA%"
+echo     return ([double]$value).ToString('0.###',$ci) >>"%PFALA%"
+echo } >>"%PFALA%"
+echo function Format-Loss($period) { >>"%PFALA%"
+echo     if (-not $period.N) { return '-' } >>"%PFALA%"
+echo     return (100.0*$period.P/$period.N).ToString('0.######',$ci) >>"%PFALA%"
+echo } >>"%PFALA%"
+echo function Format-Period($period) { >>"%PFALA%"
+echo     if (-not $period.N) { return 'sem amostras validas' } >>"%PFALA%"
+echo     $label = '{0}/{1} sem resposta ({2}%%)' -f $period.P,$period.N,(Format-Loss $period) >>"%PFALA%"
+echo     if ($period.R) { >>"%PFALA%"
+echo         $stats = $period.Lat ^| Measure-Object -Average -Maximum >>"%PFALA%"
+echo         $label += ', RTT medio/maximo {0}/{1} ms' -f (Format-Metric $stats.Average),$stats.Maximum >>"%PFALA%"
+echo     } >>"%PFALA%"
+echo     return $label >>"%PFALA%"
+echo } >>"%PFALA%"
+echo $externalEvents = 0 >>"%PFALA%"
+echo for ($j=1; $j -lt $alvos.Count; $j++) { >>"%PFALA%"
+echo     if ((Test-IncludedTarget $j) -and $evA[$j] -ge 2) { $externalEvents++ } >>"%PFALA%"
+echo } >>"%PFALA%"
+echo $consenso = $externalEvents -ge 2 >>"%PFALA%"
 echo $tg = @() >>"%PFALA%"
 echo $tg += "LAUDO DE REDE" >>"%PFALA%"
 echo $tg += "Tecnico: " + $tec >>"%PFALA%"
@@ -2397,7 +2445,7 @@ echo if ($satur -eq 'S') { $tg += "OBS METODO: [SAT] marca teste de velocidade a
 echo if ($satur -eq 'S' -and $conx -match '2\.4') { $tg += "OBS BANDA: Wi-Fi 2.4 GHz pode sofrer disputa do meio durante o teste. A origem da piora nao foi comprovada. Comparar em 5 GHz e no cabo." } >>"%PFALA%"
 echo # v1057: medidas sob carga preservadas, separadas da latencia fora de SAT. >>"%PFALA%"
 echo $carga = @('COMPARACAO FORA DE SAT / SOB CARGA - TESTES DE VELOCIDADE', '[SAT] indica teste ativo, nao comprova saturacao nem a causa de uma falha.', 'Fora de SAT pode incluir outros trafegos, inclusive ABA 9.', 'Enviados abaixo sao tentativas ICMP, nao trafego da live.', '') >>"%PFALA%"
-echo $csvCarga = @('alvo;periodo;enviados;respondidos;perdidos;perda_percentual;ping_min_ms;ping_medio_ms;ping_max_ms;maior_rajada;ping_p95_ms;erros_envio;erros_resolucao') >>"%PFALA%"
+echo $csvCarga = @('alvo;periodo;enviados;respondidos;perdidos;perda_percentual;ping_min_ms;ping_medio_ms;ping_max_ms;maior_rajada;ping_p95_ms;erros_envio;erros_resolucao;variacao_media_rtt_ms;pares_rtt;respostas_menor_1ms') >>"%PFALA%"
 echo $carga += 'P95: valor que cobre 95 por cento dos RTTs observados, exibido com pelo menos 20 respostas no periodo.' >>"%PFALA%"
 echo $temCarga = $false >>"%PFALA%"
 echo for ($k = 0; $k -lt $alvos.Count; $k = $k + 1) { >>"%PFALA%"
@@ -2415,7 +2463,7 @@ echo if($am.N -gt 0){$perCargaRaw=100.0*$am.P/$am.N;$perCarga=$perCargaRaw.ToStr
 echo         if ($am.R -gt 0) { >>"%PFALA%"
 echo             $statsCarga = $am.Lat ^| Measure-Object -Minimum -Maximum -Average >>"%PFALA%"
 echo             $minCarga = [string]$statsCarga.Minimum >>"%PFALA%"
-echo             $medCarga = ([math]::Round($statsCarga.Average, 1)).ToString($ci) >>"%PFALA%"
+echo             $medCarga = Format-Metric $statsCarga.Average >>"%PFALA%"
 echo             $maxCarga = [string]$statsCarga.Maximum >>"%PFALA%"
 echo             if ($am.R -ge 20) { >>"%PFALA%"
 echo                 $ordered = @($am.Lat ^| Sort-Object) >>"%PFALA%"
@@ -2429,13 +2477,17 @@ echo         if ($am.Envio -gt 0 -or $am.Dns -gt 0) { >>"%PFALA%"
 echo             $carga += ('  Erros fora da contagem ICMP: envio {0}, resolucao {1}.' -f $am.Envio,$am.Dns) >>"%PFALA%"
 echo         } >>"%PFALA%"
 echo         if ($p95Carga -ne '-') { $carga += '  RTT P95: ' + $p95Carga + ' ms.' } >>"%PFALA%"
-echo         $csvCarga += (@($nomes[$k],$rotulo,$am.N,$am.R,$am.P,$perCarga,$minCarga,$medCarga,$maxCarga,$am.Raj,$p95Carga,$am.Envio,$am.Dns) -join ';') >>"%PFALA%"
+echo         $variation = '-' >>"%PFALA%"
+echo         if ($am.ParesRtt) { $variation = Format-Metric ($am.Variacao / $am.ParesRtt) } >>"%PFALA%"
+echo         $carga += '  Variacao media de RTT: {0} ms em {1} pares consecutivos.' -f $variation,$am.ParesRtt >>"%PFALA%"
+echo         if ($am.BelowMs) { $carga += '  Respostas abaixo de 1 ms: ' + $am.BelowMs + '. Calculos usam 1 ms como limite superior para essas respostas.' } >>"%PFALA%"
+echo         $csvCarga += (@($nomes[$k],$rotulo,$am.N,$am.R,$am.P,$perCarga,$minCarga,$medCarga,$maxCarga,$am.Raj,$p95Carga,$am.Envio,$am.Dns,$variation,$am.ParesRtt,$am.BelowMs) -join ';') >>"%PFALA%"
 echo         $carga += "  Classificacao da perda ICMP: " + $classeCarga + " / perfil " + $perfilNome >>"%PFALA%"
 echo     } >>"%PFALA%"
 echo     if ($amCarga[0].R -ge 20 -and $amCarga[1].R -ge 20) { >>"%PFALA%"
 echo         $medFora = ($amCarga[0].Lat ^| Measure-Object -Average).Average >>"%PFALA%"
 echo         $medDentro = ($amCarga[1].Lat ^| Measure-Object -Average).Average >>"%PFALA%"
-echo         $deltaCarga = ([math]::Round($medDentro - $medFora, 1)).ToString($ci) >>"%PFALA%"
+echo         $deltaCarga = ($medDentro - $medFora).ToString('0.###',$ci) >>"%PFALA%"
 echo         $carga += '  Diferenca de RTT medio em SAT menos fora de SAT: ' + $deltaCarga + ' ms.' >>"%PFALA%"
 echo     } elseif ($amCarga[1].N -gt 0) { >>"%PFALA%"
 echo         $carga += '  Amostra curta para comparar o RTT: minimo de 20 respostas em cada periodo.' >>"%PFALA%"
@@ -2457,12 +2509,11 @@ echo Set-Content -Path (Join-Path $pasta 'SOB_CARGA.txt') -Value $carga -Encodin
 echo Set-Content -Path (Join-Path $pasta 'SOB_CARGA.csv') -Value $csvCarga -Encoding UTF8 >>"%PFALA%"
 echo if ($liveTravou) { $avisoLive = 'ATENCAO - LIVE TRAVOU, relatado pelo tecnico. Falha de uso a investigar; causa nao determinada. A nota geral nao aprova a live.' } >>"%PFALA%"
 echo else { $avisoLive = 'LIVE: ' + $live + ' A nota geral por ICMP nao garante qualidade da live sob carga.' } >>"%PFALA%"
-echo $tg += $avisoLive >>"%PFALA%"
 echo $velResumo=@() >>"%PFALA%"
 echo $velFile=Join-Path $pasta 'VELOCIDADE_RESUMO.txt' >>"%PFALA%"
 echo if(Test-Path $velFile){$velResumo=@(Get-Content $velFile -Encoding UTF8)} >>"%PFALA%"
 echo $tg += @($velResumo ^| Select-Object -First 8) >>"%PFALA%"
-echo $tg += "Conexao: " + $conx >>"%PFALA%"
+echo $tg += "Conexao: " + $conx + " (informada pelo tecnico)" >>"%PFALA%"
 echo $tg += "Gateway: " + $gwTxt + "   MAC: " + $macRot >>"%PFALA%"
 echo $tg += "PC: " + $env:COMPUTERNAME + "   Data: " + (Get-Date -Format "dd/MM/yyyy HH:mm") >>"%PFALA%"
 echo $tg += "Duracao: " + $mins >>"%PFALA%"
@@ -2474,11 +2525,13 @@ echo $rel += "=========================================================" >>"%PFA
 echo $rel += "" >>"%PFALA%"
 echo $rel += "TECNICO .........: " + $tec >>"%PFALA%"
 echo $rel += "CLIENTE .........: " + $cli >>"%PFALA%"
-echo $rel += "CONEXAO USADA ...: " + $conx >>"%PFALA%"
+echo $rel += "CONEXAO USADA ...: " + $conx + " (informada pelo tecnico)" >>"%PFALA%"
 echo $rel += "PERFIL DE PERDA .: " + $perfilNome >>"%PFALA%"
 echo $rel += $perfilNota >>"%PFALA%"
 echo $rel += "DATA / HORA .....: " + (Get-Date -Format "dd/MM/yyyy HH:mm:ss") >>"%PFALA%"
-echo if ($satur -eq 'S') { $rel += "OBS METODO ......: [SAT] marca teste de velocidade ativo, sem comprovar saturacao efetiva. Ping medio/maximo e jitter gerais usam amostras fora de [SAT]. A perda percentual e total, incluindo [SAT]; rajadas gerais usam amostras fora de [SAT]. Com poucas amostras fora de [SAT], o codigo limita a penalizacao de latencia; isso NAO comprova qualidade. Consulte SOB CARGA para avaliar os periodos separadamente. Fora de [SAT] nao significa ausencia de outro trafego. A ABA 9 nao gera a marca [SAT]." } >>"%PFALA%"
+echo $rel += 'METODO: perda total por destino inclui [SAT]. As estatisticas principais de RTT, picos e rajadas usam as amostras fora de [SAT].' >>"%PFALA%"
+echo $rel += 'O Speedtest mede outro fluxo ate o servidor escolhido. O ping mede o tempo de ida e volta ao alvo indicado.' >>"%PFALA%"
+echo if ($ipv6Conta -ne '1') { $rel += 'Os alvos IPv6 aparecem para consulta e ficam fora da nota geral.' } >>"%PFALA%"
 echo if ($satur -eq 'S' -and $conx -match '2\.4') { $rel += "OBS BANDA .......: Wi-Fi 2.4 GHz pode ter disputa do meio durante o teste. Ping/perda elevados exigem comparacao em 5 GHz e no cabo, com e sem carga; nao comprovam nem excluem defeito do equipamento." } >>"%PFALA%"
 echo $rel += "COMPUTADOR ......: " + $env:COMPUTERNAME >>"%PFALA%"
 echo $rel += "USUARIO .........: " + $env:USERNAME >>"%PFALA%"
@@ -2492,14 +2545,23 @@ echo $rel += $velResumo >>"%PFALA%"
 echo $rel += "" >>"%PFALA%"
 echo $rel += "RESULTADO POR ALVO" >>"%PFALA%"
 echo $rel += "---------------------------------------------------------" >>"%PFALA%"
-echo $totTo = 0; $totHi = 0; $problemas = @(); $atencoes = @(); $suspeitos = @(); $reprovados = @(); $ruins = @(); $detalhe = "" >>"%PFALA%"
-echo $linhasCsv = @("alvo;enviados;perdidos;perda_percentual;ping_min;ping_medio;ping_max;picos;classificacao;erros_envio;erros_resolucao;maior_rajada_fora_sat") >>"%PFALA%"
+echo $totHi = 0 >>"%PFALA%"
+echo $detalhe = '' >>"%PFALA%"
+echo $pioresc = 0 >>"%PFALA%"
+echo $worstTarget = '' >>"%PFALA%"
+echo $linhasCsv = @("alvo;enviados;perdidos;perda_percentual;ping_min;ping_medio;ping_max;picos;classificacao;erros_envio;erros_resolucao;maior_rajada_fora_sat;enviados_fora_sat;perdidos_fora_sat;enviados_sat;perdidos_sat;mediana_fora_sat_ms;variacao_media_rtt_fora_sat_ms;pares_rtt_fora_sat;respostas_menor_1ms_fora_sat") >>"%PFALA%"
 echo for ($i = 0; $i -lt 6; $i = $i + 1) { >>"%PFALA%"
-echo if ($i -ge 4 -and $envTA[$i] -eq 0 -and $dnsA[$i] -eq 0 -and $envioA[$i] -eq 0) { continue } >>"%PFALA%"
+echo if ($i -ge 4 -and $ends[$i] -eq '-' -and $envTA[$i] -eq 0 -and $dnsA[$i] -eq 0 -and $envioA[$i] -eq 0) { continue } >>"%PFALA%"
 echo $envLimpo = $envA[$i]; $to = $toTA[$i]; $env = $envTA[$i]; $resp = $respA[$i]; $hi = $hiA[$i]; $rajG = $rajGA[$i]; $rajMax = $rajMaxA[$i]; $alt = $altA[$i]; $pct = $pctA[$i]; $peso = $pesoA[$i] >>"%PFALA%"
 echo $pctTxt = if ($env -gt 0) { $pct.ToString("0.######",$ci) } else { "-" } >>"%PFALA%"
 echo $pmin = "-"; $pmed = "-"; $pmax = "-"; $jit = "-" >>"%PFALA%"
-echo if ($resp -gt 0) { $pmin = $pminA[$i]; $pmed = $pmedA[$i]; $pmax = $pmaxA[$i]; if ($jitA[$i] -ge 0) { $jit = $jitA[$i] } } >>"%PFALA%"
+echo $outside = $periodosAlvo[$i][0] >>"%PFALA%"
+echo $loaded = $periodosAlvo[$i][1] >>"%PFALA%"
+echo $pmin = Format-Metric $pminA[$i] >>"%PFALA%"
+echo $pmed = Format-Metric $pmedA[$i] >>"%PFALA%"
+echo $pmax = Format-Metric $pmaxA[$i] >>"%PFALA%"
+echo $jit = Format-Metric $jitA[$i] >>"%PFALA%"
+echo $medianText = Format-Metric $pmedianA[$i] >>"%PFALA%"
 echo $obs = "" >>"%PFALA%"
 echo $classe = $clsA[$i] >>"%PFALA%"
 echo $notaTxt = "" >>"%PFALA%"
@@ -2512,7 +2574,7 @@ echo if ($rajMax -ge 3) { $nRaj = [Math]::Max($nBase,6) } else { $nRaj = [Math]:
 echo $partes = @() >>"%PFALA%"
 echo if ($rajMax -ge 2) { $partes += "maior rajada de " + $rajMax + " consecutivos, " + $rajG + " evento(s) de rajada" } >>"%PFALA%"
 echo if ($alt -ge 3) { $partes += "padrao alternado (" + $alt + " perdas em cadencia curta)" } >>"%PFALA%"
-echo $obs = ($partes -join " e ") + " em " + $env + " pacotes (" + $pctTxt + " por cento) - perda continua real, nao e limite de ICMP" >>"%PFALA%"
+echo $obs = ($partes -join " e ") + " em " + $env + " pacotes (" + $pctTxt + " por cento) - padrao de perda ICMP a investigar" >>"%PFALA%"
 echo } >>"%PFALA%"
 echo elseif ($ev -eq 2) { >>"%PFALA%"
 echo $nBase = NotaPer $pct >>"%PFALA%"
@@ -2530,7 +2592,7 @@ echo elseif ($pct -le 5) { $obs = [string]$to + " perdas em " + $env + " pacotes
 echo else { $obs = "volume alto de perda (" + $to + " de " + $env + " pacotes, " + $pctTxt + " por cento), sem rajada continua - contabilizada integralmente" } >>"%PFALA%"
 echo } >>"%PFALA%"
 echo else { $nRaj = 0 } >>"%PFALA%"
-echo $nMed = NotaMed ([int]$pmedA[$i]) >>"%PFALA%"
+echo $nMed = NotaMed $pmedA[$i] >>"%PFALA%"
 echo $nMax = NotaMax ([int]$pmaxA[$i]) >>"%PFALA%"
 echo $nJit = NotaJit ([double]$jitA[$i]) >>"%PFALA%"
 echo $nPer = NotaPer $pct >>"%PFALA%"
@@ -2541,13 +2603,14 @@ echo if ($piorFora -ge 0 -and $pct -ge (($piorFora * 3) + 2)) { >>"%PFALA%"
 echo $obs = 'O gateway deixou de responder mais que os destinos externos. Pode haver limitacao de resposta ICMP; isso nao comprova perda do trafego encaminhado. Confira a perda em outros destinos e compare com um teste por cabo antes de atribuir o resultado ao aparelho.' >>"%PFALA%"
 echo } >>"%PFALA%"
 echo } >>"%PFALA%"
-echo if ($satur -eq 'S' -and $envLimpo -lt 60) { if ($nMed -gt 2) { $nMed = 2 }; if ($nMax -gt 2) { $nMax = 2 }; if ($nJit -gt 2) { $nJit = 2 }; if ($obs -eq "") { $obs = "poucas amostras fora de SAT (" + $envLimpo + " pings). A penalidade de latencia foi reduzida; confira a perda separadamente." } } >>"%PFALA%"
-echo if ($satur -eq 'S' -and $env -lt 60) { if ($nMed -gt 2) { $nMed = 2 }; if ($nMax -gt 2) { $nMax = 2 }; if ($nJit -gt 2) { $nJit = 2 }; if ($nRaj -gt 2) { $nRaj = 2 } } >>"%PFALA%"
+echo if ($satur -eq 'S' -and $envLimpo -lt 60) { >>"%PFALA%"
+echo     $obs += ' Poucas amostras fora de SAT. Confirme com uma coleta mais longa.' >>"%PFALA%"
+echo } >>"%PFALA%"
 echo $pior = $nRaj >>"%PFALA%"
 echo $quem = "rajada/perda continua" >>"%PFALA%"
 echo if ($ev -eq 1) { $quem = "perda de pacotes" } >>"%PFALA%"
 echo if ($nPer -gt $pior) { $pior = $nPer; $quem = "perda de pacotes" } >>"%PFALA%"
-echo if ($nMed -gt $pior) { $pior = $nMed; $quem = "ping medio " + $pmedA[$i] + " ms" } >>"%PFALA%"
+echo if ($nMed -gt $pior) { $pior = $nMed; $quem = 'ping medio ' + $pmed + ' ms' } >>"%PFALA%"
 echo $maxObs = "" >>"%PFALA%"
 echo $nMaxEf = $nMax >>"%PFALA%"
 echo $corrobora = (($nJit -ge 1) -or ($hi -ge 2) -or ($nMed -ge 2) -or ($to -gt 0) -or ($rajMax -ge 2)) >>"%PFALA%"
@@ -2559,18 +2622,15 @@ echo } >>"%PFALA%"
 echo else { >>"%PFALA%"
 echo if ($nMax -gt $pior) { $pior = $nMax; $quem = "ping maximo " + $pmaxA[$i] + " ms" } >>"%PFALA%"
 echo } >>"%PFALA%"
-echo if ($nJit -gt $pior) { $pior = $nJit; $quem = "jitter (variacao entre pacotes) de " + $jitA[$i] + " ms" } >>"%PFALA%"
-echo if ($nPer -eq 0 -and $nRaj -le 1) { >>"%PFALA%"
-echo $pm = [int]$pmedA[$i] >>"%PFALA%"
-echo if ($pm -le 100 -and $pior -gt 2) { $pior = 2; $quem = "latencia elevada, porem SEM perda e com media usavel" } >>"%PFALA%"
-echo elseif ($pm -le 150 -and $pior -gt 3) { $pior = 3; $quem = "latencia alta, porem SEM perda" } >>"%PFALA%"
-echo if ($obs -eq "") { $obs = "sem perda de pacotes e ping medio de " + $pm + " ms (dentro do usavel) - a latencia foi anotada como observacao e NAO reprovou o aparelho/link." } >>"%PFALA%"
-echo } >>"%PFALA%"
+echo if ($nJit -gt $pior) { $pior = $nJit; $quem = 'variacao media de RTT de ' + $jit + ' ms' } >>"%PFALA%"
+echo if ($to -gt 0 -and $outside.P -eq 0) { $obs = 'Todas as perdas deste alvo ocorreram durante o teste de velocidade.' } >>"%PFALA%"
 echo $classe = $ESC[$pior] >>"%PFALA%"
 echo if ($pior -eq 0) { $puxou = "" } else { $puxou = " (puxado por: " + $quem + ")" } >>"%PFALA%"
-echo $maxLbl = $ESC[[math]::Max($nMax,0)] >>"%PFALA%"
-echo if ($maxObs -ne "") { $maxLbl = $ESC[[math]::Max($nMaxEf,0)] + "* (pico " + $ESC[[math]::Max($nMax,0)] + " isolado)" } >>"%PFALA%"
-echo $notaTxt = "perda " + $ESC[$nPer] + " / medio " + $ESC[[math]::Max($nMed,0)] + " / maximo " + $maxLbl + " / jitter " + $ESC[[math]::Max($nJit,0)] + " / rajada " + $ESC[$nRaj] >>"%PFALA%"
+echo $medLabel = if ($nMed -ge 0) { $ESC[$nMed] } else { 'N/D' } >>"%PFALA%"
+echo $maxLbl = if ($nMax -ge 0) { $ESC[$nMaxEf] } else { 'N/D' } >>"%PFALA%"
+echo $jitLabel = if ($nJit -ge 0) { $ESC[$nJit] } else { 'N/D' } >>"%PFALA%"
+echo if ($maxObs) { $maxLbl += '* (pico isolado)' } >>"%PFALA%"
+echo $notaTxt = 'perda ' + $ESC[$nPer] + ' / medio ' + $medLabel + ' / maximo ' + $maxLbl + ' / variacao ' + $jitLabel >>"%PFALA%"
 echo if ($maxObs -ne "") { if ($obs -eq "") { $obs = $maxObs } else { $obs = $obs + ". " + $maxObs } } >>"%PFALA%"
 echo if ($pior -ge 3 -and $obs -eq "") { $obs = "sem perda relevante, porem a latencia reprova: " + $quem } >>"%PFALA%"
 echo if ($classe -like "PROBLEMA*" -and $env -gt 0 -and $env -lt 300) { $obs = $obs + ". Amostra de " + $env + " pacotes e pequena - confirmar com teste de 5 minutos ou mais" } >>"%PFALA%"
@@ -2581,17 +2641,11 @@ echo if ($classe -eq "IPV6 NAO CONFIRMADO") { $ana = "A checagem inicial nao con
 echo elseif ($classe -eq "ERRO DE RESOLUCAO") { $ana = "O nome do destino nao foi resolvido para a familia testada. Confira o alvo e o DNS." } >>"%PFALA%"
 echo elseif ($classe -eq 'ERRO DE ENVIO') { $ana = 'O Windows informou erro ao enviar os pings. Confira o adaptador, a conexao e a rota deste computador.' } >>"%PFALA%"
 echo elseif ($classe -eq "SOMENTE SOB CARGA") { $ana = "Ha amostras em SAT, exibidas em SOB_CARGA.txt; nao ha amostras fora de SAT para julgar latencia sem o teste." } >>"%PFALA%"
-echo elseif ($classe -eq "SEM DADOS") { $ana = "Aba nao utilizada neste teste." } >>"%PFALA%"
-echo elseif ($classe -like "PROBLEMA*" -and $i -eq 0) { $ana = "Perda continua no proprio gateway - falha fisica no trecho local (Wi-Fi, cabo, placa ou roteador). " + $obs } >>"%PFALA%"
-echo elseif ($classe -like "PROBLEMA*") { $ana = "Perda continua confirmada no caminho externo. " + $obs } >>"%PFALA%"
-echo elseif ($classe -eq "RUIM" -or $classe -eq "REPROVADO") { $ana = "Classificacao " + $classe + $puxou + ". " + $obs } >>"%PFALA%"
-echo elseif ($classe -eq "BOM" -or $classe -eq "ACEITAVEL") { $ana = "Aprovado com ressalva" + $puxou + ". " + $obs } >>"%PFALA%"
-echo elseif ($to -gt 0) { $ana = $obs } >>"%PFALA%"
-echo elseif ($hi -gt 0) { $ana = "Sem perda, porem com picos de latencia (jitter). Pode travar voz e jogo." } >>"%PFALA%"
-echo else { $ana = "Estavel. Latencia dentro do esperado, sem perda e sem picos." } >>"%PFALA%"
-echo $rel += "" >>"%PFALA%"
-echo if ($satur -eq 'S' -and $evA[$i] -ge 0) { $ana = 'Classificacao ICMP: ' + $classe + '. Perda total inclui SAT; latencia e rajadas gerais usam amostras fora de SAT. Consulte a comparacao SOB CARGA. Estes dados nao identificam nem excluem defeito na ONU ou mini ONU.' } >>"%PFALA%"
-echo if($evA[$i] -ge 0){$obs=$obs -replace 'perda continua real, nao e limite de ICMP','padrao de perda ICMP a confirmar nos contadores e nos servicos';$ana='Resultado ICMP '+$classe+$puxou+'. Compare os alvos pelo cabo e pelo Wi-Fi para localizar a perda. '+$obs} >>"%PFALA%"
+echo elseif ($classe -eq 'SEM DADOS') { $ana = 'Sem registros validos de ping para este alvo.' } >>"%PFALA%"
+echo else { >>"%PFALA%"
+echo     $ana = 'Resultado ICMP ' + $classe + $puxou + '. ' + $obs >>"%PFALA%"
+echo } >>"%PFALA%"
+echo $rel += '' >>"%PFALA%"
 echo $rel += "[" + $nomes[$i].ToUpper() + "]   alvo: " + $ends[$i] >>"%PFALA%"
 echo $rel += "   Pacotes enviados ...: " + $env >>"%PFALA%"
 echo $rel += "   Respondidos total ..: " + ($env - $to) >>"%PFALA%"
@@ -2602,73 +2656,65 @@ echo     $errosLinha = 'Erros fora da contagem ICMP: envio {0}, resolucao {1}.' 
 echo     $rel += '   ' + $errosLinha >>"%PFALA%"
 echo } >>"%PFALA%"
 echo $rel += "   Peso de 1 pacote ...: " + $peso + " %% da amostra" >>"%PFALA%"
-echo $rel += "   Ping minimo ........: " + $pmin + " ms" >>"%PFALA%"
-echo $rel += "   Ping medio .........: " + $pmed + " ms" >>"%PFALA%"
-echo $rel += "   Ping mediana .......: " + $(if ($pmedianA[$i] -ge 0) { [string]$pmedianA[$i] + " ms - valor central, ignora picos" } else { "-" }) >>"%PFALA%"
-echo $rel += "   Ping maximo ........: " + $pmax + " ms" >>"%PFALA%"
-echo $rel += "   Variacao media RTT .: " + $jit + " ms" >>"%PFALA%"
-echo $rel += "   Picos acima de " + $limites[$i] + " ms: " + $hi + $(if ($hi -eq 1 -and $pmaxA[$i] -gt (2*$limites[$i])) { "  (1 pico isolado - ver observacao)" } else { "" }) >>"%PFALA%"
-echo $rel += "   Perda em rajada ....: " + $rajG + " evento(s) de 2+ / maior rajada " + $rajMax + " pacotes" >>"%PFALA%"
-echo $rel += "   Perda alternada ....: " + $alt + " perdas em cadencia curta" >>"%PFALA%"
-echo $rel += "   NOTAS ..............: " + $notaTxt >>"%PFALA%"
+echo $rel += '   Fora de SAT ........: ' + (Format-Period $outside) >>"%PFALA%"
+echo if ($loaded.N -or $satur -eq 'S') { $rel += '   Durante SAT ........: ' + (Format-Period $loaded) } >>"%PFALA%"
+echo $rel += '   RTT fora de SAT (ms): min ' + $pmin + ' / media ' + $pmed + ' / mediana ' + $medianText + ' / max ' + $pmax >>"%PFALA%"
+echo $rel += '   Variacao media RTT .: ' + $jit + ' ms em ' + $outside.ParesRtt + ' pares validos fora de SAT' >>"%PFALA%"
+echo if ($outside.BelowMs) { $rel += '   Abaixo de 1 ms .....: ' + $outside.BelowMs + ' respostas fora de SAT. O calculo usa 1 ms nessas respostas.' } >>"%PFALA%"
+echo $rel += '   Picos a partir de ' + $limites[$i] + ' ms fora de SAT: ' + $hi >>"%PFALA%"
+echo $rel += '   Rajadas fora de SAT : ' + $rajG + ' evento(s) de 2+ / maior sequencia de perdas: ' + $rajMax >>"%PFALA%"
+echo $rel += '   Alternadas fora SAT : ' + $alt + ' perdas em cadencia curta' >>"%PFALA%"
+echo if ($loaded.N) { >>"%PFALA%"
+echo     $rel += '   Rajadas durante SAT : ' + $loaded.Rajadas + ' evento(s) de 2+ / maior sequencia de perdas: ' + $loaded.Raj >>"%PFALA%"
+echo     $rel += '   Picos a partir de ' + $limites[$i] + ' ms durante SAT: ' + $loaded.Picos >>"%PFALA%"
+echo } >>"%PFALA%"
+echo if ($notaTxt) { $rel += '   NOTAS ..............: ' + $notaTxt } >>"%PFALA%"
 echo $rel += "   CLASSIFICACAO ......: " + $classe + $puxou >>"%PFALA%"
 echo $rel += "   Analise ............: " + $ana >>"%PFALA%"
-echo $linhasCsv += ($nomes[$i] + ";" + $env + ";" + $to + ";" + $pctTxt + ";" + $pmin + ";" + $pmed + ";" + $pmax + ";" + $hi + ";" + $classe + ";" + $envioA[$i] + ";" + $dnsA[$i] + ";" + $rajMax) >>"%PFALA%"
+echo $linhasCsv += ($nomes[$i] + ";" + $env + ";" + $to + ";" + $pctTxt + ";" + $pmin + ";" + $pmed + ";" + $pmax + ";" + $hi + ";" + $classe + ";" + $envioA[$i] + ";" + $dnsA[$i] + ";" + $rajMax + ";" + $outside.N + ";" + $outside.P + ";" + $loaded.N + ";" + $loaded.P + ";" + $medianText + ";" + $jit + ";" + $outside.ParesRtt + ";" + $outside.BelowMs) >>"%PFALA%"
 echo $tg += $nomes[$i] + " (" + $ends[$i] + ")" >>"%PFALA%"
-echo $tg += "   perda " + $pctTxt + " %% - min " + $pmin + " / med " + $pmed + " / max " + $pmax + " ms - picos " + $hi >>"%PFALA%"
+echo $tg += '   perda total ' + $to + '/' + $env + ' (' + $pctTxt + '%%) - RTT fora SAT min/med/max ' + $pmin + '/' + $pmed + '/' + $pmax + ' ms' >>"%PFALA%"
+echo if ($loaded.N) { $tg += '   SAT: ' + (Format-Period $loaded) } >>"%PFALA%"
 echo $tg += "   " + $classe + $puxou >>"%PFALA%"
 echo if ($envioA[$i] -gt 0 -or $dnsA[$i] -gt 0) { $tg += '   ' + $errosLinha } >>"%PFALA%"
-echo if ($env -eq 0) { $detalhe += $nomes[$i] + ": " + $classe + ". " } else { $detalhe = $detalhe + $nomes[$i] + ": perda " + $pctTxt + " por cento, minimo " + $pmin + " ms, media " + $pmed + " ms, maximo " + $pmax + " ms, " + $hi + " picos, " + $classe + ". " } >>"%PFALA%"
-echo if ($classe -eq "SEM DADOS") { continue } >>"%PFALA%"
-echo if ($classe -eq "ERRO DE RESOLUCAO") { continue } >>"%PFALA%"
-echo if ($classe -eq 'ERRO DE ENVIO') { continue } >>"%PFALA%"
-echo if ($classe -eq "IPV6 NAO CONFIRMADO" -and $ipv6Conta -ne "1") { continue } >>"%PFALA%"
-echo $totTo = $totTo + $to >>"%PFALA%"
-echo $totHi = $totHi + $hi >>"%PFALA%"
-echo if ($classe -like "PROBLEMA*") { $tag = "rajada de " + $rajMax; if ($rajMax -lt 2) { $tag = "padrao alternado" }; $problemas += ($nomes[$i] + " (" + $tag + ")") } >>"%PFALA%"
-echo elseif ($classe -eq "REPROVADO") { $reprovados += ($nomes[$i] + $puxou) } >>"%PFALA%"
-echo elseif ($classe -eq "RUIM") { $ruins += ($nomes[$i] + $puxou) } >>"%PFALA%"
-echo elseif ($classe -eq "ATENCAO") { $atencoes += $nomes[$i] } >>"%PFALA%"
-:: regra SUSPEITO removida - toda perda entra na classificacao
+echo $detalhe += $nomes[$i] + ': ' + $classe + '. ' >>"%PFALA%"
+echo if ($env -gt 0) { $detalhe += 'Perda total de ' + $pctTxt + ' por cento. ' } >>"%PFALA%"
+echo if ($resp -gt 0) { $detalhe += 'Fora do teste de velocidade, media de ' + $pmed + ' e maximo de ' + $pmax + ' milissegundos. ' } >>"%PFALA%"
+echo if ($evA[$i] -ge 0 -and (Test-IncludedTarget $i)) { >>"%PFALA%"
+echo     $totHi += $hi >>"%PFALA%"
+echo     if ($pior -gt $pioresc) { $pioresc = $pior; $worstTarget = $nomes[$i] + $puxou } >>"%PFALA%"
 echo } >>"%PFALA%"
-echo Set-Content -Path (Join-Path $pasta "PERDA_PACOTES.csv") -Value $linhasCsv -Encoding UTF8 >>"%PFALA%"
-echo $curto = "Teste finalizado. " >>"%PFALA%"
-echo $pioresc = 0 >>"%PFALA%"
-echo for ($j = 0; $j -lt 6; $j = $j + 1) { if ($evA[$j] -ge 0) { $k = [array]::IndexOf($ESC, $clsA[$j]); if ($k -ge 0 -and $k -gt $pioresc) { $pioresc = $k } } } >>"%PFALA%"
-echo if ($pioresc -lt 0) { $pioresc = 0 } >>"%PFALA%"
-echo if ($pioresc -gt 6) { $pioresc = 6 } >>"%PFALA%"
-echo if ($conx -match "(?i)^ATENCAO") { $curto = $curto + "Atencao, LAN e Wi-Fi ligados ao mesmo tempo. " } >>"%PFALA%"
-echo if ($semIpv6) { $curto = $curto + "IPv6 nao confirmado. " } >>"%PFALA%"
-echo if ($problemas.Count -gt 0) { >>"%PFALA%"
-echo $curto = $curto + "Perda continua em " + ($problemas -join ", e ") + ". Falha real detectada." >>"%PFALA%"
-echo if ($reprovados.Count -gt 0) { $curto = $curto + " Latencia tambem reprovada em " + ($reprovados -join ", ") + "." } >>"%PFALA%"
-echo [console]::beep(400,700); [console]::beep(300,900) >>"%PFALA%"
-echo } elseif ($reprovados.Count -gt 0) { >>"%PFALA%"
-echo $curto = $curto + "REPROVADO por latencia em " + ($reprovados -join ", ") + "." >>"%PFALA%"
-echo [console]::beep(400,700); [console]::beep(300,900) >>"%PFALA%"
-echo } elseif ($ruins.Count -gt 0) { >>"%PFALA%"
-echo $curto = $curto + "Latencia ruim em " + ($ruins -join ", ") + "." >>"%PFALA%"
-echo [console]::beep(700,400); [console]::beep(600,400) >>"%PFALA%"
-echo } elseif ($suspeitos.Count -gt 0) { >>"%PFALA%"
-echo $curto = $curto + "Perda registrada em " + ($suspeitos -join ", ") + "." >>"%PFALA%"
-echo [console]::beep(1000,300); [console]::beep(800,300) >>"%PFALA%"
-echo } elseif ($atencoes.Count -gt 0) { >>"%PFALA%"
-echo $curto = $curto + "Volume alto de perda, sem rajada continua, em " + ($atencoes -join ", ") + "." >>"%PFALA%"
-echo [console]::beep(1000,300); [console]::beep(800,300) >>"%PFALA%"
-echo } elseif ($totHi -gt 0) { >>"%PFALA%"
-echo $curto = $curto + "Sem perda real, com " + $totHi + " picos de ping." >>"%PFALA%"
-echo [console]::beep(1200,250); [console]::beep(1600,250) >>"%PFALA%"
-echo } else { >>"%PFALA%"
-echo if ($pioresc -eq 0) { $curto = $curto + "Tudo excelente. Sem perda real e sem picos." } else { $curto = $curto + "Resultado geral: " + $ESC[$pioresc] + "." } >>"%PFALA%"
-echo [console]::beep(1500,150); [console]::beep(2000,350) >>"%PFALA%"
 echo } >>"%PFALA%"
-echo $refI = 1; if ($envA[1] -eq 0) { $refI = 0 } >>"%PFALA%"
-echo $scMed = $pmedA[$refI]; if ($scMed -lt 0) { $scMed = 0 } >>"%PFALA%"
-echo $scJit = $jitA[$refI]; if ($scJit -lt 0) { $scJit = 0 } >>"%PFALA%"
-echo $scPer = $pctA[$refI] >>"%PFALA%"
+echo Set-Content -Path (Join-Path $pasta 'PERDA_PACOTES.csv') -Value $linhasCsv -Encoding UTF8 >>"%PFALA%"
+echo $semBaseInternet = ($envA[1] -eq 0) >>"%PFALA%"
+echo $semPares = ($jitA[1] -lt 0) >>"%PFALA%"
+echo $falhasColeta = @() >>"%PFALA%"
+echo foreach ($j in 0,1) { >>"%PFALA%"
+echo     if ($envA[$j] -eq 0) { $falhasColeta += ($nomes[$j] + ' sem amostras fora de SAT') } >>"%PFALA%"
+echo     if ($envioA[$j] -or $dnsA[$j]) { $falhasColeta += ('{0}: {1} erro(s) de envio, {2} de resolucao' -f $nomes[$j],$envioA[$j],$dnsA[$j]) } >>"%PFALA%"
+echo } >>"%PFALA%"
+echo $coletaIncompleta = ($falhasColeta.Count -gt 0) >>"%PFALA%"
+echo $alertas = @() >>"%PFALA%"
+echo if ($coletaIncompleta) { $alertas += ('Coleta incompleta. ' + ($falhasColeta -join ', ') + '. Repita a medicao.') } >>"%PFALA%"
+echo foreach ($j in 0,1) { >>"%PFALA%"
+echo     $sob = $periodosAlvo[$j][1] >>"%PFALA%"
+echo     if ($sob.P) { $alertas += ('Perda durante SAT no alvo {0}: {1}/{2}. Maior sequencia de perdas: {3}.' -f $nomes[$j],$sob.P,$sob.N,$sob.Raj) } >>"%PFALA%"
+echo } >>"%PFALA%"
+echo $resultadoGeral = $ESC[$pioresc] >>"%PFALA%"
+echo if ($envTA[1] -eq 0) { $resultadoGeral = 'INCONCLUSIVO - SEM AMOSTRAS DE INTERNET' } >>"%PFALA%"
+echo elseif ($semBaseInternet) { $resultadoGeral = 'INCONCLUSIVO FORA DE SAT' } >>"%PFALA%"
+echo elseif ($semPares -and $pioresc -lt 3) { $resultadoGeral = 'INCONCLUSIVO - SEM PARES DE RTT NA INTERNET' } >>"%PFALA%"
+echo elseif ($coletaIncompleta -and $pioresc -lt 3) { $resultadoGeral = 'INCONCLUSIVO - COLETA INCOMPLETA' } >>"%PFALA%"
+echo $scoreTexto = 'NAO CALCULADO - sem pares de respostas consecutivas da internet fora de SAT' >>"%PFALA%"
+echo if ($coletaIncompleta) { $scoreTexto = 'NAO CALCULADO - coleta incompleta' } >>"%PFALA%"
+echo if (-not $semPares -and -not $coletaIncompleta) { >>"%PFALA%"
+echo $refI = 1 >>"%PFALA%"
+echo $scMed = $pmedA[1] >>"%PFALA%"
+echo $scJit = $jitA[1] >>"%PFALA%"
+echo $scPer = $pctA[1] >>"%PFALA%"
 echo $compPer = 40 - ($scPer * 6); if ($compPer -lt 0) { $compPer = 0 } >>"%PFALA%"
-echo $compLat = 25 - [math]::Max(0, ($scMed - 50)) * 0.125; if ($compLat -lt 0) { $compLat = 0 }; if ($compLat -gt 25) { $compLat = 25 } >>"%PFALA%"
-echo $compJit = 20 - [math]::Max(0, ($scJit - 20)) * 0.111; if ($compJit -lt 0) { $compJit = 0 }; if ($compJit -gt 20) { $compJit = 20 } >>"%PFALA%"
+echo $compLat = [math]::Max(0.0,25.0 - [math]::Max(0.0,($scMed - 50)) * 0.125) >>"%PFALA%"
+echo $compJit = [math]::Max(0.0,20.0 - [math]::Max(0.0,($scJit - 20)) * 0.111) >>"%PFALA%"
 echo $compRaj = 15 >>"%PFALA%"
 echo if ($rajMaxA[$refI] -ge 3) { $compRaj = 0 } elseif ($rajMaxA[$refI] -eq 2) { $compRaj = 7 } elseif ($toA[$refI] -gt 0) { $compRaj = 12 } >>"%PFALA%"
 echo $score = [math]::Round($compPer + $compLat + $compJit + $compRaj) >>"%PFALA%"
@@ -2681,131 +2727,26 @@ echo elseif ($pioresc -eq 3) { $cap = 59 } >>"%PFALA%"
 echo elseif ($pioresc -ge 4) { $cap = 39 } >>"%PFALA%"
 echo $score = [math]::Min($score,$cap) >>"%PFALA%"
 echo if ($score -ge 90) { $scLbl = "EXCELENTE" } elseif ($score -ge 75) { $scLbl = "BOM" } elseif ($score -ge 60) { $scLbl = "ACEITAVEL" } elseif ($score -ge 40) { $scLbl = "RUIM" } else { $scLbl = "CRITICO" } >>"%PFALA%"
-echo $perdaLanB = $pctA[0] >>"%PFALA%"
-echo $perdaForaB = [math]::Max([math]::Max([math]::Max($pctA[1], $pctA[2]), [math]::Max($pctA[3], $pctA[4])), $pctA[5]) >>"%PFALA%"
-echo $perdaLan = 0; if ($clsA[0] -like "PROBLEMA*") { $perdaLan = $pctA[0] } >>"%PFALA%"
-echo $perdaFora = 0 >>"%PFALA%"
-echo for ($j = 1; $j -le 5; $j = $j + 1) { if ($clsA[$j] -like "PROBLEMA*" -and $pctA[$j] -gt $perdaFora) { $perdaFora = $pctA[$j] } } >>"%PFALA%"
-echo $medNet = $pmedA[1]; $jitNet = $jitA[1]; $jitLan = $jitA[0] >>"%PFALA%"
-echo $ehWifi = ($conx -match '(?i)Wi-Fi') >>"%PFALA%"
+echo $scoreTexto = [string]$score + '/100 (' + $scLbl + ')' >>"%PFALA%"
+echo } >>"%PFALA%"
+echo $triagem = ($env:TRIAGEM_RAPIDA -eq 'S') >>"%PFALA%"
+echo $shortRun = ($env:SEG_REAIS -match '^^\d+$' -and [double]$env:SEG_REAIS -lt 1800) >>"%PFALA%"
+echo if ($triagem -or $shortRun -or $mins -eq 'nao registrada') { >>"%PFALA%"
+echo     $tag=if ($triagem) { 'TRIAGEM RAPIDA' } else { 'RESULTADO PRELIMINAR' } >>"%PFALA%"
+echo     $alertas = @('Amostra curta ou duracao nao confirmada. Nao aprova o aparelho. Confirme com 30 minutos.') + $alertas >>"%PFALA%"
+echo     $resultadoGeral = $tag + ' - ' + $resultadoGeral >>"%PFALA%"
+echo     $scoreTexto = 'NAO CALCULADO - duracao inferior a 30 minutos ou nao registrada' >>"%PFALA%"
+echo } >>"%PFALA%"
 echo $eh24 = ($conx -match '2\.4') >>"%PFALA%"
-echo $duplo = ($conx -match '(?i)^ATENCAO') >>"%PFALA%"
-echo $gwProb = ($clsA[0] -like 'PROBLEMA*') >>"%PFALA%"
-echo $netProb = ($clsA[1] -like 'PROBLEMA*') >>"%PFALA%"
-echo $srvProb = ($clsA[2] -like 'PROBLEMA*') >>"%PFALA%"
-echo $ext4Prob = ($clsA[4] -like 'PROBLEMA*') >>"%PFALA%"
-echo $v6Prob = (($clsA[3] -like 'PROBLEMA*') -or ($clsA[5] -like 'PROBLEMA*')) >>"%PFALA%"
-echo $isoExt = ($nIsoPerda -gt 0) >>"%PFALA%"
-echo $atenc = ($atencoes.Count -gt 0) >>"%PFALA%"
-echo if ($gwProb) { $cen = 'LOCAL' } >>"%PFALA%"
-echo elseif (($netProb -or $ext4Prob) -and $srvProb) { $cen = 'ACESSO' } >>"%PFALA%"
-echo elseif (($netProb -or $ext4Prob) -and $clsA[2] -eq 'EXCELENTE') { $cen = 'ROTA' } >>"%PFALA%"
-echo elseif ($netProb -or $ext4Prob) { $cen = 'WANGEN' } >>"%PFALA%"
-echo elseif ($srvProb) { $cen = 'SRV' } >>"%PFALA%"
-echo elseif ($v6Prob) { $cen = 'IPV6ROTA' } >>"%PFALA%"
-echo elseif ($suspeitos.Count -gt 0) { $cen = 'SUSPEITA' } >>"%PFALA%"
-echo elseif ($reprovados.Count -gt 0 -or $ruins.Count -gt 0) { $cen = 'LATREPROVA' } >>"%PFALA%"
-echo elseif ($totHi -gt 0) { $cen = 'JITTER' } >>"%PFALA%"
-echo elseif ($isoExt -or $atenc) { $cen = 'ISOLADAS' } >>"%PFALA%"
-echo elseif ($medNet -ge 100) { $cen = 'LATENCIA' } >>"%PFALA%"
-echo else { $cen = 'OK' } >>"%PFALA%"
-echo $diagT = @() >>"%PFALA%"
-echo if ($cen -eq 'LOCAL') { >>"%PFALA%"
-echo $diagT += "Perda continua detectada no proprio gateway - maior rajada de " + $rajMaxA[0] + " pacotes." >>"%PFALA%"
-echo $diagT += "Falha no trecho estacao-roteador: Wi-Fi, cabo, placa de rede, porta ou o proprio roteador." >>"%PFALA%"
-echo $diagT += "Com o primeiro salto perdendo, nenhuma medicao externa e conclusiva - corrigir o trecho local e repetir." >>"%PFALA%"
-echo if ($ehWifi) { $diagT += "A conexao do teste foi via Wi-Fi, o meio mais provavel da falha." } >>"%PFALA%"
-echo } >>"%PFALA%"
-echo if ($cen -eq 'ACESSO') { >>"%PFALA%"
-echo $diagT += "Gateway integro (sem perda continua), porem o marco interno e a internet apresentaram perda real." >>"%PFALA%"
-echo $diagT += "A falha esta no trecho de ACESSO, entre o roteador do cliente e a borda da operadora." >>"%PFALA%"
-echo $diagT += "Esse segmento inclui ONU ou mini ONU, conversor de midia, switch, enlace optico e CGNAT." >>"%PFALA%"
-echo $diagT += "Perda apos o gateway NAO caracteriza defeito no roteador nem nos equipamentos do cliente." >>"%PFALA%"
-echo } >>"%PFALA%"
-echo if ($cen -eq 'ROTA') { >>"%PFALA%"
-echo $diagT += "Gateway e marco interno da operadora integros; a perda continua aparece somente em destinos externos." >>"%PFALA%"
-echo $diagT += "A evidencia aponta para alem da borda da operadora: transito, peering ou o proprio destino." >>"%PFALA%"
-echo $diagT += "Sem qualquer indicio de falha no equipamento do cliente." >>"%PFALA%"
-echo } >>"%PFALA%"
-echo if ($cen -eq 'WANGEN') { >>"%PFALA%"
-echo $diagT += "Gateway integro; a perda continua ocorre do roteador para fora, sem marco intermediario valido para separar acesso de rota." >>"%PFALA%"
-echo $diagT += "Segmento suspeito: ONU ou mini ONU, conversor de midia, CGNAT e borda da operadora - nao o equipamento do cliente." >>"%PFALA%"
-echo } >>"%PFALA%"
-echo if ($cen -eq 'SRV') { >>"%PFALA%"
-echo $diagT += "Perda continua restrita ao marco interno; gateway e internet integros." >>"%PFALA%"
-echo $diagT += "Falha limitada ao caminho ate esse servidor, ou ao proprio servidor - o enlace do cliente esta saudavel." >>"%PFALA%"
-echo } >>"%PFALA%"
-echo if ($cen -eq 'IPV6ROTA') { >>"%PFALA%"
-echo $diagT += "Perda continua apenas nos alvos IPv6, com todos os alvos IPv4 integros." >>"%PFALA%"
-echo $diagT += "O enlace fisico esta saudavel; a falha e da pilha ou da rota IPv6 da operadora." >>"%PFALA%"
-echo } >>"%PFALA%"
-echo if ($cen -eq 'SUSPEITA') { >>"%PFALA%"
-echo $diagT += "Perda registrada em: " + ($suspeitos -join ", ") + "." >>"%PFALA%"
-echo $diagT += "O padrao observado (evento unico de perdas consecutivas ou alternancia leve) nao encontrou eco nos demais destinos." >>"%PFALA%"
-echo $diagT += "Perda registrada apenas em parte dos destinos, com o gateway integro. Repetir o teste para confirmar a extensao." >>"%PFALA%"
-echo } >>"%PFALA%"
-echo if ($cen -eq 'LATREPROVA') { >>"%PFALA%"
-echo $diagT += "Sem perda continua, porem a LATENCIA reprova o enlace - a nota final e definida pelo pior criterio, nao apenas pela perda." >>"%PFALA%"
-echo if ($reprovados.Count -gt 0) { $diagT += "REPROVADO em: " + ($reprovados -join ", ") + "." } >>"%PFALA%"
-echo if ($ruins.Count -gt 0) { $diagT += "Latencia RUIM em: " + ($ruins -join ", ") + "." } >>"%PFALA%"
-echo if ($pmedA[0] -ge 0 -and (NotaMed ([int]$pmedA[0])) -ge 3) { $diagT += "O proprio gateway ja responde lento - degradacao comeca no trecho LOCAL (Wi-Fi saturado, cabo ruim ou roteador sobrecarregado)." } >>"%PFALA%"
-echo else { $diagT += "O gateway responde rapido; a degradacao nasce FORA da LAN - buffer cheio no acesso, congestionamento no PON/upstream ou rota longa." } >>"%PFALA%"
-echo $diagT += "Perda baixa com latencia alta e o padrao classico de bufferbloat: os pacotes chegam, porem enfileirados - voz e jogo ficam inviaveis mesmo com a velocidade contratada intacta." >>"%PFALA%"
-echo } >>"%PFALA%"
-echo if ($cen -eq 'JITTER') { >>"%PFALA%"
-echo $diagT += "Nenhuma perda continua; ha picos de latencia (jitter) acima do limite configurado." >>"%PFALA%"
-echo $diagT += "Sintoma de meio compartilhado disputado ou de fila em algum salto - afeta voz e jogo, nao afeta download." >>"%PFALA%"
-echo if ($isoExt) { $diagT += "As perdas ocorreram sem rajada continua." } >>"%PFALA%"
-echo } >>"%PFALA%"
-echo if ($cen -eq 'ISOLADAS') { >>"%PFALA%"
-echo $diagT += "O enlace local permanece estavel. Foi registrada perda em destinos externos," >>"%PFALA%"
-echo $diagT += "compativeis com limitacao de respostas ICMP ou eventos transitorios da rede." >>"%PFALA%"
-echo $diagT += "Nao ha evidencias suficientes para concluir falha no equipamento do cliente." >>"%PFALA%"
-echo if ($atenc) { $diagT += "Volume alto de perda em: " + ($atencoes -join ', ') + " - contabilizado na classificacao; correlacionar com jitter." } >>"%PFALA%"
-echo } >>"%PFALA%"
-echo if ($cen -eq 'LATENCIA') { >>"%PFALA%"
-echo $diagT += "Sem perda e sem jitter relevante, porem com latencia media alta." >>"%PFALA%"
-echo $diagT += "Costuma indicar rota longa, PoP distante ou saturacao constante de upstream - nao e defeito do equipamento do cliente." >>"%PFALA%"
-echo } >>"%PFALA%"
-echo if ($cen -eq 'OK') { >>"%PFALA%"
-echo if ($envA[1] -gt 0) { $diagT += "Sem perda continua ou picos nos alvos com amostras validas." } else { $diagT += "Avaliacao da internet inconclusiva: sem amostras validas fora de SAT." } >>"%PFALA%"
-echo if ($envA[1] -gt 0) { $diagT += "Ping indica as condicoes no periodo medido." } >>"%PFALA%"
-echo } >>"%PFALA%"
-echo if ($semIpv6) { $diagT += "OBS: IPv6 nao confirmado na checagem inicial." } >>"%PFALA%"
-echo $pts = 0; $sinais = @() >>"%PFALA%"
-echo if ($gwProb) { $pts = $pts + 3; $sinais += "perda continua no proprio gateway (falha local evidente)" } >>"%PFALA%"
-echo if ($nForte -ge 1) { $pts = $pts + (2 * $nForte); $sinais += [string]$nForte + " destino(s) com evidencia forte (rajada ou alternancia intensa)" } >>"%PFALA%"
-echo if ($nMod -ge 1) { $pts = $pts + $nMod; $sinais += [string]$nMod + " destino(s) com evidencia moderada" } >>"%PFALA%"
-echo if ($consenso) { $pts = $pts + 1; $sinais += "consenso entre multiplos destinos" } >>"%PFALA%"
-echo if ($totHi -gt 0) { $pts = $pts + 1; $sinais += "picos de latencia corroboram" } >>"%PFALA%"
-echo $amostraRef = $envA[1]; if ($amostraRef -eq 0) { $amostraRef = $envA[0] } >>"%PFALA%"
-echo if ($amostraRef -ge 600) { $pts = $pts + 1; $sinais += "amostra grande (" + $amostraRef + " pacotes)" } >>"%PFALA%"
-echo if ($amostraRef -gt 0 -and $amostraRef -lt 300) { $pts = $pts - 1; $sinais += "amostra pequena (" + $amostraRef + " pacotes) reduz a certeza" } >>"%PFALA%"
-echo if ($problemas.Count -gt 0) { >>"%PFALA%"
-echo if ($pts -ge 5) { $conf = "ALTA" } elseif ($pts -ge 3) { $conf = "MEDIA" } else { $conf = "BAIXA" } >>"%PFALA%"
-echo $confTxt = "confianca de que EXISTE falha real" >>"%PFALA%"
-echo } elseif ($suspeitos.Count -gt 0) { >>"%PFALA%"
-echo $conf = "BAIXA"; $confTxt = "confianca de que existe falha real" >>"%PFALA%"
-echo $sinais += "perda registrada em um unico destino" >>"%PFALA%"
-echo } else { >>"%PFALA%"
-echo if ($amostraRef -ge 300 -and $nMod -eq 0 -and $nForte -eq 0) { $conf = "ALTA" } else { $conf = "MEDIA" } >>"%PFALA%"
-echo $confTxt = "confianca de que NAO ha falha real" >>"%PFALA%"
-echo if ($clsA[0] -eq "EXCELENTE") { $sinais += "gateway integro isola o trecho local" } >>"%PFALA%"
-echo if ($nIsoPerda -gt 0) { $sinais += "perda sem rajada continua" } >>"%PFALA%"
-echo if ($amostraRef -ge 300) { $sinais += "amostra suficiente (" + $amostraRef + " pacotes)" } >>"%PFALA%"
-echo } >>"%PFALA%"
-echo if ($satur -eq 'S') { >>"%PFALA%"
-echo     $diagT = @('Coleta com teste de velocidade: a classificacao geral combina perda total com latencia fora de SAT. Consulte a comparacao por periodo em SOB CARGA.', 'Uma piora sob carga pode envolver disputa de banda, filas ou limitacao/falha de equipamento. ICMP sozinho nao isola a causa nem aprova ou condena ONU/mini ONU.', $avisoLive) >>"%PFALA%"
-echo     $curto = 'Teste finalizado. Classificacao ICMP geral: ' + $ESC[$pioresc] + '. ' + $avisoLive >>"%PFALA%"
-echo     $conf = 'LIMITADA PARA IDENTIFICAR A CAUSA' >>"%PFALA%"
-echo     $confTxt = 'medidas ICMP e relato de uso nao identificam o componente responsavel' >>"%PFALA%"
-echo     $sinais = @('Comparar periodos fora de SAT e sob carga antes de localizar a falha.', 'Verificar equipamento com contadores/eventos e comparacao controlada; nao substituir diagnostico por marca SAT.') >>"%PFALA%"
-echo } >>"%PFALA%"
-echo $diagT = @('Perfil global de perda.','Compare cabo, Wi-Fi e os destinos para localizar a origem da perda. Se houver ONU/ONT, consulte os contadores e alarmes da fibra.', $avisoLive) >>"%PFALA%"
-echo $curto = 'Classificacao do teste: '+$ESC[$pioresc]+'. Veja o resultado por alvo para investigar a causa. '+$avisoLive >>"%PFALA%"
+echo $duplo = ($conx -match '(?i)^^ATENCAO') >>"%PFALA%"
+echo $diagT = @('Perfil global de perda ICMP.','Compare os destinos e confirme a causa com outra coleta e com os registros do equipamento.', $avisoLive) >>"%PFALA%"
+echo $curto = 'Classificacao do teste: ' + $resultadoGeral + '. ' >>"%PFALA%"
+echo if ($worstTarget -and $resultadoGeral -notlike 'INCONCLUSIVO*') { $curto += 'Alvo com essa classificacao: ' + $worstTarget + '. ' } >>"%PFALA%"
+echo if ($alertas.Count) { $curto += ($alertas -join ' ') + ' ' } >>"%PFALA%"
+echo $curto += $avisoLive >>"%PFALA%"
 echo $conf = 'LIMITADA PARA IDENTIFICAR A CAUSA' >>"%PFALA%"
-echo $confTxt = 'ping indica a perda por destino' >>"%PFALA%"
-echo $sinais = @('Confirme a origem comparando as respostas do gateway e dos destinos externos.') >>"%PFALA%"
+echo $confTxt = 'as respostas ICMP dependem do destino e da rota' >>"%PFALA%"
+echo $sinais = @('Compare o roteador e os destinos externos no mesmo periodo.') >>"%PFALA%"
 echo $dg = @() >>"%PFALA%"
 echo $dg += "[TECNICO]" >>"%PFALA%"
 echo foreach ($x in $diagT) { $dg += $x } >>"%PFALA%"
@@ -2814,51 +2755,38 @@ echo $dg += "[CONFIANCA DO DIAGNOSTICO]" >>"%PFALA%"
 echo $dg += "  Nivel ..: " + $conf + " (" + $confTxt + ")" >>"%PFALA%"
 echo foreach ($x in $sinais) { $dg += "  - " + $x } >>"%PFALA%"
 echo $dg += "" >>"%PFALA%"
-echo $unid = "-"; if ($amostraRef -gt 0) { $unid = ([math]::Round(100.0 / $amostraRef, 2)).ToString($ci) } >>"%PFALA%"
-echo $baseLan = $pminA[0]; $baseNet = $pminA[1] >>"%PFALA%"
-echo $custo = -1; if ($baseLan -ge 0 -and $baseNet -ge 0) { $custo = $baseNet - $baseLan } >>"%PFALA%"
-echo $filaLan = -1; if ($pmedA[0] -ge 0) { $filaLan = $pmedA[0] - $pminA[0] } >>"%PFALA%"
-echo $filaNet = -1; if ($pmedA[1] -ge 0) { $filaNet = $pmedA[1] - $pminA[1] } >>"%PFALA%"
-echo $jitFora = -1; if ($jitLan -ge 0 -and $jitNet -ge 0) { $jitFora = $jitNet - $jitLan } >>"%PFALA%"
-echo $rjMaxG = 0; $rjEvG = 0; $altG = 0; $toExt = 0 >>"%PFALA%"
-echo for ($j = 1; $j -le 5; $j = $j + 1) { if ($evA[$j] -ge 0) { if ($rajMaxA[$j] -gt $rjMaxG) { $rjMaxG = $rajMaxA[$j] }; $rjEvG = $rjEvG + $rajGA[$j]; $altG = $altG + $altA[$j]; $toExt = $toExt + $toA[$j] } } >>"%PFALA%"
-echo $padrao = "sem perda" >>"%PFALA%"
-echo if ($rjMaxG -ge 2) { $padrao = "EM RAJADA - maior rajada " + $rjMaxG + " pacotes, " + $rjEvG + " evento(s) de 2+ consecutivos" } >>"%PFALA%"
-echo elseif ($altG -ge 3) { $padrao = "ALTERNADA - " + $altG + " perdas em cadencia curta (persistente sem rajada)" } >>"%PFALA%"
-echo elseif ($toExt -gt 0) { $padrao = "ISOLADA - espalhadas, compativel com limite de ICMP" } >>"%PFALA%"
-echo $pLanTxt = ([double]$perdaLanB).ToString($ci) >>"%PFALA%"
-echo $pForaTxt = ([double]$perdaForaB).ToString($ci) >>"%PFALA%"
-echo $dg += "[EVIDENCIA TECNICA]" >>"%PFALA%"
-echo $dg += "  Amostra por alvo .......: " + $amostraRef + " pacotes - 1 pacote vale " + $unid + " por cento" >>"%PFALA%"
-echo $dg += "  RTT base LAN ...........: " + $baseLan + " ms - piso do meio local" >>"%PFALA%"
-echo $dg += "  RTT base WAN ...........: " + $baseNet + " ms - piso do enlace de acesso" >>"%PFALA%"
-echo $dg += "  Custo do enlace ........: " + $custo + " ms - base WAN menos base LAN" >>"%PFALA%"
-echo $dg += "  Atraso de fila LAN .....: " + $filaLan + " ms - media menos minimo" >>"%PFALA%"
-echo $dg += "  Atraso de fila WAN .....: " + $filaNet + " ms" >>"%PFALA%"
-echo $dg += "  Jitter LAN .............: " + $jitLan + " ms (variacao entre pacotes)" >>"%PFALA%"
-echo $dg += "  Jitter WAN .............: " + $jitNet + " ms (variacao entre pacotes)" >>"%PFALA%"
-echo $dg += "  Jitter gerado fora da LAN: " + $jitFora + " ms" >>"%PFALA%"
-echo $dg += "  Perda LAN ..............: " + $pLanTxt + " por cento" >>"%PFALA%"
-echo $dg += "  Perda WAN ..............: " + $pForaTxt + " por cento" >>"%PFALA%"
-echo $dg += "  Padrao da perda ........: " + $padrao >>"%PFALA%"
-echo $dg += "  Consenso de destinos ...: " + ($nForte + $nMod) + " de " + $nExtTest + " externos com evidencia de perda real" >>"%PFALA%"
-echo if ($perdaLan -gt 0 -or $perdaFora -gt 0) { $sig = "SIM - perda continua confirmada (rajada ou alternancia com contexto)" } else { $sig = "NAO - somente perdas isoladas ou indicios fracos; desconsideradas no veredito" } >>"%PFALA%"
-echo $dg += "  Perda significativa ....: " + $sig >>"%PFALA%"
-echo $dg += "  Picos acima do limite ..: " + $totHi >>"%PFALA%"
-echo $dg += "" >>"%PFALA%"
-echo $pMax = [math]::Max([double]$perdaLan, [double]$perdaFora) >>"%PFALA%"
-echo $jMax = [math]::Max($jitLan, $jitNet) >>"%PFALA%"
-echo $rtt = $medNet >>"%PFALA%"
+echo $dg += '[EVIDENCIA TECNICA POR DESTINO]' >>"%PFALA%"
+echo $dg += '  Perda total ICMP. Variacao media entre RTTs consecutivos fora de SAT.' >>"%PFALA%"
+echo for ($j=0; $j -lt $alvos.Count; $j++) { >>"%PFALA%"
+echo     if ($envTA[$j] -eq 0) { >>"%PFALA%"
+echo         if ($j -lt 2) { $dg += '  ' + $nomes[$j] + ': sem amostras validas' } >>"%PFALA%"
+echo         continue >>"%PFALA%"
+echo     } >>"%PFALA%"
+echo     $lossText = $pctA[$j].ToString('0.######',$ci) >>"%PFALA%"
+echo     $dg += '  {0}: {1}/{2} sem resposta ({3}%%). Variacao RTT: {4} ms.' -f $nomes[$j],$toTA[$j],$envTA[$j],$lossText,(Format-Metric $jitA[$j]) >>"%PFALA%"
+echo } >>"%PFALA%"
+echo $dg += '  Picos fora de SAT nos alvos da nota: ' + $totHi >>"%PFALA%"
+echo $dg += '' >>"%PFALA%"
+echo $dg += '[APTIDAO POR SERVICO - ESTIMATIVA ICMP DO ALVO INTERNET]' >>"%PFALA%"
+echo if ($semPares) { >>"%PFALA%"
+echo     $dg += '  INCONCLUSIVA - sem pares de respostas consecutivas da internet fora de SAT.' >>"%PFALA%"
+echo } elseif ($coletaIncompleta) { >>"%PFALA%"
+echo     $dg += '  INCONCLUSIVA - coleta incompleta no roteador ou na internet.' >>"%PFALA%"
+echo } else { >>"%PFALA%"
+echo $pMax = $pctA[1] >>"%PFALA%"
+echo $jMax = $jitA[1] >>"%PFALA%"
+echo $rtt = $pmedA[1] >>"%PFALA%"
 echo if ($pMax -le 1 -and $jMax -le 30 -and $rtt -ge 0 -and $rtt -le 150) { $sVoip = "OK" } elseif ($pMax -le 3 -and $jMax -le 50) { $sVoip = "MARGINAL" } else { $sVoip = "INVIAVEL" } >>"%PFALA%"
 echo if ($pMax -le 0.5 -and $jMax -le 20 -and $rtt -ge 0 -and $rtt -le 80) { $sJogo = "OK" } elseif ($pMax -le 2 -and $jMax -le 40 -and $rtt -le 150) { $sJogo = "MARGINAL" } else { $sJogo = "RUIM" } >>"%PFALA%"
 echo if ($pMax -le 2) { $sStr = "OK" } elseif ($pMax -le 5) { $sStr = "MARGINAL" } else { $sStr = "RUIM" } >>"%PFALA%"
 echo if ($pMax -le 3 -and $rtt -le 300) { $sNav = "OK" } elseif ($pMax -le 5) { $sNav = "MARGINAL" } else { $sNav = "RUIM" } >>"%PFALA%"
-echo $dg += "[APTIDAO POR SERVICO]" >>"%PFALA%"
+echo $dg += '  Estimativa com perda total da internet e RTT fora de SAT. Limites de perda em porcentagem.' >>"%PFALA%"
 echo $dg += "  VoIP / chamada .........: " + $sVoip + "   limite: perda 1, jitter 30 ms, RTT 150 ms" >>"%PFALA%"
 echo $dg += "  Jogo online ............: " + $sJogo + "   limite: perda 0.5, jitter 20 ms, RTT 80 ms" >>"%PFALA%"
 echo $dg += "  Streaming / video ICMP .: " + $sStr + "   estimativa por ping; nao aprova live sob carga" >>"%PFALA%"
 echo $dg += "  Navegacao / trabalho ...: " + $sNav + "   limite: perda 3, RTT 300 ms" >>"%PFALA%"
-echo if ($eh24 -and ($totHi -gt 0 -or $perdaLan -gt 0)) { >>"%PFALA%"
+echo } >>"%PFALA%"
+echo if ($eh24 -and ($totHi -gt 0 -or $toTA[0] -gt 0)) { >>"%PFALA%"
 echo $dg += "" >>"%PFALA%"
 echo $dg += "[BANDA 2.4 GHZ]" >>"%PFALA%"
 echo $dg += "  Faixa disputada com vizinhos, micro-ondas e Bluetooth. Repita em 5 GHz antes" >>"%PFALA%"
@@ -2884,7 +2812,7 @@ echo $rel += "" >>"%PFALA%"
 echo $rel += "RESUMO DO VEREDITO: " + $curto >>"%PFALA%"
 echo $rel += "" >>"%PFALA%"
 echo $rel += "---------------------------------------------------------" >>"%PFALA%"
-echo $rel += "TABELA DE REFERENCIA - NOTA COMPOSTA (o PIOR criterio define a nota)" >>"%PFALA%"
+echo $rel += 'TABELA INTERNA - NOTA COMPOSTA POR ALVO' >>"%PFALA%"
 echo $rel += "---------------------------------------------------------" >>"%PFALA%"
 echo $rel += "  Ping medio : ate 50 EXCELENTE / 100 BOM / 150 ACEITAVEL / 200 RUIM / acima REPROVADO" >>"%PFALA%"
 echo $rel += "  Ping maximo: ate 150 EXCELENTE / 300 BOM / 600 ACEITAVEL / 1000 RUIM / acima REPROVADO" >>"%PFALA%"
@@ -2895,16 +2823,15 @@ echo $rel += "               3 ou mais consecutivas = PROBLEMA GRAVE" >>"%PFALA%
 echo $rel += "  Perfil interno de diagnostico; nao equivale a tolerancia do equipamento." >>"%PFALA%"
 echo $rel += "" >>"%PFALA%"
 echo $rel += "  Toda perda registrada entra na classificacao, isolada ou em rajada." >>"%PFALA%"
-echo $rel += "  Jitter     : media das diferencas entre pacotes consecutivos" >>"%PFALA%"
+echo $rel += '  Variacao: media das diferencas absolutas entre RTTs consecutivos' >>"%PFALA%"
 echo $rel += "               como indicador de variacao do ping. Ate 5 ms EXCELENTE / 10 ms BOM /" >>"%PFALA%"
 echo $rel += "               20 ms ACEITAVEL / 50 ms RUIM / acima REPROVADO." >>"%PFALA%"
 echo $rel += "" >>"%PFALA%"
 echo $rel += "  METODO: todas as medidas vem de ping (ICMP) e sao INDICATIVAS." >>"%PFALA%"
 echo $rel += "  ICMP e tratado com prioridade menor por muitos roteadores, entao" >>"%PFALA%"
 echo $rel += "  perda e latencia aqui nao equivalem ao trafego real das aplicacoes." >>"%PFALA%"
-echo $rel += "  O ping do Windows tem resolucao de 1 ms: em enlace de fibra muito" >>"%PFALA%"
-echo $rel += "  rapido a latencia real pode ser menor do que o exibido." >>"%PFALA%"
-echo $rel += "  Para medida com valor contratual, usar TWAMP ou iperf3." >>"%PFALA%"
+echo $rel += '  Respostas abaixo de 1 ms usam 1 ms no calculo. A resolucao do ping limita a precisao.' >>"%PFALA%"
+echo $rel += '  O tratamento de pico isolado aparece na analise do destino.' >>"%PFALA%"
 echo $rel += "" >>"%PFALA%"
 echo $vDl = New-Object System.Collections.ArrayList >>"%PFALA%"
 echo $vUp = New-Object System.Collections.ArrayList >>"%PFALA%"
@@ -2951,15 +2878,10 @@ echo $rel += "  75 a 89  : BOM" >>"%PFALA%"
 echo $rel += "  60 a 74  : ACEITAVEL" >>"%PFALA%"
 echo $rel += "  40 a 59  : RUIM" >>"%PFALA%"
 echo $rel += "  0 a 39   : CRITICO" >>"%PFALA%"
-echo $rel += "  Pesos: perda 40%%, latencia media 25%%, jitter 20%%, rajada 15%%." >>"%PFALA%"
-echo $rel += "  O score nunca contradiz a classificacao: se o enlace reprovou," >>"%PFALA%"
-echo $rel += "  o score fica limitado, mesmo que uma metrica isolada esteja boa." >>"%PFALA%"
-echo $rel += "  Perda 0 %% NAO aprova sozinha: latencia alta reprova por si so." >>"%PFALA%"
+echo $rel += '  Indice interno da internet, limitado pela pior classificacao dos alvos incluidos.' >>"%PFALA%"
+echo $rel += '  Pesos: perda total 40%%, RTT medio 25%%, variacao 20%%, rajada 15%%.' >>"%PFALA%"
+echo $rel += '  RTT, variacao e rajadas do indice usam respostas fora de SAT.' >>"%PFALA%"
 echo $rel += "=========================================================" >>"%PFALA%"
-echo $semBaseInternet=($envA[1] -eq 0) >>"%PFALA%"
-echo $resultadoGeral=if($envTA[1] -eq 0){'INCONCLUSIVO - SEM AMOSTRAS DE INTERNET'}elseif($semBaseInternet){'INCONCLUSIVO FORA DE SAT'}else{$ESC[[math]::Max(0,[math]::Min(6,$pioresc))]} >>"%PFALA%"
-echo $scoreTexto=if($semBaseInternet){'NAO CALCULADO - sem amostras de internet para pontuar'}else{[string]$score+'/100 ('+$scLbl+')'} >>"%PFALA%"
-echo if($envTA[1] -eq 0){$curto='O teste nao registrou amostras de ping para o alvo de internet. Confira o endereco e os registros e repita o teste.'}elseif($semBaseInternet){$curto='Sem amostras de internet fora de SAT. Consulte as medidas SOB CARGA e o resultado de velocidade; este teste nao permite aprovar a latencia sem carga.'} >>"%PFALA%"
 echo $topo = @() >>"%PFALA%"
 echo $topo += "=========================================================" >>"%PFALA%"
 echo $topo += "  RESUMO DO LAUDO" >>"%PFALA%"
@@ -2970,10 +2892,11 @@ echo if ($aparelho) { $topo += "  Aparelho ..: " + $aparelho } >>"%PFALA%"
 echo $topo += "  Conexao ...: " + $conx >>"%PFALA%"
 echo $topo += "  Perfil ....: " + $perfilNome >>"%PFALA%"
 echo $topo += "  Data ......: " + (Get-Date -Format "dd/MM/yyyy HH:mm") >>"%PFALA%"
-echo $idxSeg = $pioresc; if ($idxSeg -lt 0) { $idxSeg = 0 }; if ($idxSeg -gt 6) { $idxSeg = 6 } >>"%PFALA%"
 echo $topo += "  RESULTADO .: " + $resultadoGeral >>"%PFALA%"
 echo $topo += "  SCORE .....: " + $scoreTexto >>"%PFALA%"
-echo $topo += "  Confianca .: " + $conf >>"%PFALA%"
+echo $topo += '  Internet fora de SAT: ' + (Format-Period $periodosAlvo[1][0]) >>"%PFALA%"
+echo if ($satur -eq 'S' -or $periodosAlvo[1][1].N) { $topo += '  Internet durante SAT: ' + (Format-Period $periodosAlvo[1][1]) } >>"%PFALA%"
+echo $topo += '  Confianca .: ' + $conf >>"%PFALA%"
 echo $topo += "  " + $avisoLive >>"%PFALA%"
 echo $topo += "" >>"%PFALA%"
 echo $topo += "  " + $curto >>"%PFALA%"
@@ -2985,13 +2908,8 @@ echo $notaGeral = $resultadoGeral >>"%PFALA%"
 echo $resumoDiag = "" >>"%PFALA%"
 echo if ($diagT.Count -ge 1) { $resumoDiag = $diagT[0] } >>"%PFALA%"
 echo if ($diagT.Count -ge 2) { $resumoDiag = $resumoDiag + " " + $diagT[1] } >>"%PFALA%"
-echo $tg += "==== VEREDITO ====" >>"%PFALA%"
-echo $tg += "RESULTADO: " + $notaGeral >>"%PFALA%"
-echo $tg += "SCORE: " + $scoreTexto >>"%PFALA%"
-echo $tg += $resumoDiag >>"%PFALA%"
-echo $tg += "Confianca: " + $conf >>"%PFALA%"
-echo $tg += "" >>"%PFALA%"
-echo $tg += ">> Evidencia tecnica completa, aptidao por servico e tracert no arquivo do ZIP." >>"%PFALA%"
+echo $tg = @('==== VEREDITO ====', ('RESULTADO: ' + $notaGeral), ('SCORE: ' + $scoreTexto), $avisoLive) + $alertas + @($resumoDiag, ('Confianca: ' + $conf), '') + $tg >>"%PFALA%"
+echo $tg += '^>^> Veja a evidencia tecnica no ZIP.' >>"%PFALA%"
 echo $tgTxt = ($tg -join "`r`n") >>"%PFALA%"
 echo if ($tgTxt.Length -gt 3800) { $tgTxt = $tgTxt.Substring(0,3800) + "`r`n...(cortado - veja o ZIP)" } >>"%PFALA%"
 echo Set-Content -Path (Join-Path $pasta "TELEGRAM.txt") -Value $tgTxt -Encoding UTF8 >>"%PFALA%"
@@ -3094,6 +3012,9 @@ echo =========================================================================
 echo    FINALIZADO - Tecnico: %TECNICO%  -  Cliente: %CLIENTE%
 echo    Conexao: %CONEXAO%   -   TESTE DE %DUR_REAL%
 echo =========================================================================
+if defined TRIAGEM_RAPIDA echo   TRIAGEM RAPIDA - nao aprova o aparelho. Confirme em 30 min.
+if exist "%LAUDO%\VEREDITO.txt" findstr /b /c:"  RESULTADO .:" /c:"  SCORE .....:" "%LAUDO%\VEREDITO.txt"
+echo   PERDA TOTAL - MIN, MEDIA, MAX E PICOS FORA DE SAT
 echo   ALVO         PERDA    MIN      MEDIA    MAX      PICOS   CLASSIFICACAO
 echo   -------------------------------------------------------------------
 if exist "%LAUDO%\PERDA_PACOTES.csv" (
@@ -3111,6 +3032,7 @@ echo.
 echo  LAUDO TECNICO : %LAUDO%\VEREDITO.txt
 echo  PASTA COMPLETA: %LAUDO%
 echo.
+if defined TRIAGEM_RAPIDA goto SEM_TRACERT_TRIAGEM
 echo  Tracando a rota ate a internet (tracert) - aguarde...
 :: -4 fixa IPv4 / -h 30 igual ao tracert manual / -w 3000 da tempo do
 :: roteador montar o ICMP de resposta - ele faz isso com prioridade baixa
@@ -3126,7 +3048,7 @@ type "%LAUDO%\ROTA_tracert.txt"
 echo.
 echo  Rota salva em ROTA_tracert.txt
 echo.
-
+:SEM_TRACERT_TRIAGEM
 :: Limpar somente nomes definidos e arquivos existentes. Nunca passar "" ao DEL.
 for %%V in (PBEEP PFALA PWAIT PTG PNET PCHK PSAN PCTRL PVEL PMET PFIM speed_BAT fast_BAT PSEL PVOZ PCONEXAO) do if defined %%V (
   if exist "!%%V!" if not exist "!%%V!\" del /q "!%%V!" >nul 2>&1
@@ -3453,15 +3375,20 @@ if not defined IA_KEY goto IA_SEM_CHAVE
 if /i "%IA_KEY%"=="x" goto IA_SEM_CHAVE
 
 :: monta um resumo curto do teste pra dar contexto a IA
-set "CTX=DADOS DO TESTE (unica fonte de numeros). O.S.: %OS_ID%. Tecnico: %TECNICO%. Cliente: %CLIENTE%. Conexao do PC de teste: %CONEXAO%. Gateway: %GW%. Speedtest habilitado durante a coleta (S/N): %SATURA%. [SAT] marca teste ativo e NAO descarta falha sob carga. Ping geral usa amostras fora de [SAT] e perda geral inclui [SAT]. Leia SOB_CARGA.txt e OBSERVACAO_LIVE.txt. Travamento relatado pelo tecnico exige investigacao; nao confirme nem exclua defeito na ONU com ping apenas. NAO MEDIDO NESTE TESTE: quantidade de dispositivos conectados, potencia optica, canal Wi-Fi, velocidade contratada, consumo de banda. As medidas vem de ping (ICMP) e sao indicativas, nao equivalem ao trafego real. A variacao de ping e a media das diferencas absolutas entre RTTs ICMP consecutivos. Medicoes por destino a seguir:"
+set "CTX=DADOS DO TESTE (unica fonte de numeros). O.S.: %OS_ID%. Tecnico: %TECNICO%. Cliente: %CLIENTE%. Conexao informada pelo tecnico: %CONEXAO%. Gateway: %GW%. Speedtest habilitado durante a coleta (S/N): %SATURA%. [SAT] marca teste ativo e NAO descarta falha sob carga. Ping geral usa amostras fora de [SAT] e perda geral inclui [SAT]. Quando faltarem dados, informe a limitacao. Travamento relatado pelo tecnico exige investigacao; nao confirme nem exclua defeito na ONU com ping apenas. NAO MEDIDO NESTE TESTE: quantidade de dispositivos conectados, potencia optica, canal Wi-Fi, velocidade contratada, consumo de banda. As medidas vem de ping (ICMP) e sao indicativas, nao equivalem ao trafego real. A variacao de ping e a media das diferencas absolutas entre RTTs ICMP consecutivos. Medicoes por destino a seguir:"
 if exist "%LAUDO%\OBSERVACAO_LIVE.txt" for /f "usebackq delims=" %%L in ("%LAUDO%\OBSERVACAO_LIVE.txt") do set "CTX=!CTX! Relato do tecnico sobre a live: %%L"
 set "CTX=!CTX! Perfil global de perda. A escala do laudo considera 2,5 por cento de perda ICMP RUIM para qualquer aparelho. Use a classificacao por destino para avaliar o teste. Para atribuir a perda ao aparelho, solicite comparacao por cabo/Wi-Fi e entre destinos."
 if exist "%LAUDO%\PERDA_PACOTES.csv" (
-  for /f "usebackq skip=1 tokens=1,4,6,7,9 delims=;" %%a in ("%LAUDO%\PERDA_PACOTES.csv") do (
-    set "CTX=!CTX! [destino %%a: perda %%b por cento, ping medio %%c ms, ping maximo %%d ms, classificacao %%e]"
+  for /f "usebackq skip=1 tokens=1,2,3,4,6,7,9,10,11 delims=;" %%a in ("%LAUDO%\PERDA_PACOTES.csv") do (
+    set "CTX=!CTX! [destino %%a: %%c/%%b perdidos, %%d por cento, fora de SAT media %%e ms, max %%f ms, classe %%g, erros de envio %%h e DNS %%i]"
   )
 )
-
+if exist "%LAUDO%\SOB_CARGA.csv" (
+  for /f "usebackq skip=1 tokens=1,2,3,5,8,9,10 delims=;" %%a in ("%LAUDO%\SOB_CARGA.csv") do (
+    if "%%b"=="SOB CARGA [SAT]" if not "%%c"=="0" set "CTX=!CTX! [SAT %%a: %%d/%%c perdidos, media %%e ms, max %%f ms, maior sequencia de perdas %%g]"
+  )
+)
+if exist "%LAUDO%\VEREDITO.txt" for /f "usebackq delims=" %%v in ('findstr /b /c:"  RESULTADO .:" /c:"  SCORE .....:" "%LAUDO%\VEREDITO.txt"') do set "CTX=!CTX! %%v"
 :: =========================================================
 :: 1) LAUDO AUTOMATICO DA IA (analise do teste)
 :: =========================================================
@@ -3471,9 +3398,9 @@ echo          ANALISE DA IA - LAUDO AUTOMATICO
 echo =====================================================
 echo.
 echo   Analisando o resultado do teste, aguarde...
-> "%TEMP%\ia_ctx.txt" echo %CTX%
+> "%TEMP%\ia_ctx.txt" echo(!CTX!
 >> "%TEMP%\ia_ctx.txt" echo ###PERGUNTA###
->> "%TEMP%\ia_ctx.txt" echo Analise este teste e escreva um laudo tecnico curto: 1 - situacao geral da conexao; 2 - se o problema e local do cliente ou de fora (operadora), ou se esta tudo certo; 3 - o que o tecnico deve fazer agora. Use SOMENTE os numeros que estao em DADOS DO TESTE. Nao cite quantidade de aparelhos conectados, potencia optica, canal nem velocidade contratada, pois nada disso foi medido.
+>> "%TEMP%\ia_ctx.txt" echo Analise os dados do teste. Respeite o veredito e a falta de dados. Separe os resultados durante e fora do Speedtest. Descreva os sinais observados, as limitacoes e o proximo teste do tecnico. Nao atribua uma causa sem evidencia.
 powershell -NoProfile -ExecutionPolicy Bypass -File "%PIA%" "!IA_KEY!" "%LAUDO%\LAUDO_IA.txt"
 echo.
 echo   -----------------------------------------------------
@@ -3508,13 +3435,13 @@ echo   (Perguntas restantes: %SOBRAM%)
 set "PERG="
 set /p "PERG=  Sua pergunta: "
 if not defined PERG goto LOOP_IA
-if /i "%PERG%"=="sair" goto :eof
+if /i "!PERG!"=="sair" goto :eof
 set /a "NPERG=%NPERG%+1"
 
 :: grava a pergunta e o contexto num arquivo pro powershell ler (evita problema de aspas)
-> "%TEMP%\ia_ctx.txt" echo %CTX%
+> "%TEMP%\ia_ctx.txt" echo(!CTX!
 >> "%TEMP%\ia_ctx.txt" echo ###PERGUNTA###
->> "%TEMP%\ia_ctx.txt" echo %PERG%
+>> "%TEMP%\ia_ctx.txt" echo(!PERG!
 
 echo.
 echo   Consultando a IA...
@@ -4973,12 +4900,29 @@ for /f "tokens=1,2" %%a in ('arp -a 2^>nul') do (
 )
 goto :eof
 
-:LER_ALVO_EXTRA
+:CONFERIR_ALVO_PADRAO
+if "%~1"=="4" (set "EXTRA_DIGITADO=!ALVO_INTERNET!") else (set "EXTRA_DIGITADO=!IPV6_USADO!")
+:REPETIR_ALVO_PADRAO
+echo   Conferindo a resposta do alvo de Internet IPv%~1...
+call :VALIDAR_DESTINO_PING %~1
+if defined EXTRA_ENDERECO (
+  if "%~1"=="4" set "ALVO_INTERNET=!EXTRA_ENDERECO!"
+  if "%~1"=="6" set "IPV6_USADO=!EXTRA_ENDERECO!"
+  set "EXTRA_ENDERECO="
+  goto :eof
+)
+color 0E
+echo   [AVISO] Alvo IPv%~1 sem confirmacao. Motivo: !EXTRA_STATUS!
+if "%~1"=="4" echo   Configurado: !ALVO_INTERNET!
+if "%~1"=="6" echo   Configurado: !IPV6_USADO!
 set "EXTRA_DIGITADO="
+set /p "EXTRA_DIGITADO=  Novo alvo IPv%~1 (ENTER = manter o configurado sem confirmacao): "
+color 0A
+if defined EXTRA_DIGITADO goto REPETIR_ALVO_PADRAO
+goto :eof
+
+:VALIDAR_DESTINO_PING
 set "EXTRA_ENDERECO="
-set /p "EXTRA_DIGITADO=  Alvo EXTRA IPv%~1 (ENTER = nenhum): "
-if not defined EXTRA_DIGITADO goto :eof
-echo   Validando o endereco e a resposta do ping...
 call :PREPARAR_VALIDACAO_EXTRA
 set "EXTRA_STATUS=ERRO"
 for /f "tokens=1,2" %%i in ('powershell -NoProfile -ExecutionPolicy Bypass -File "%PEXTRA%" -Familia %~1 2^>nul') do (
@@ -4986,6 +4930,15 @@ for /f "tokens=1,2" %%i in ('powershell -NoProfile -ExecutionPolicy Bypass -File
   if "%%i"=="OK" set "EXTRA_ENDERECO=%%j"
 )
 set "EXTRA_DIGITADO="
+goto :eof
+
+:LER_ALVO_EXTRA
+set "EXTRA_DIGITADO="
+set "EXTRA_ENDERECO="
+set /p "EXTRA_DIGITADO=  Alvo EXTRA IPv%~1 (ENTER = nenhum): "
+if not defined EXTRA_DIGITADO goto :eof
+echo   Validando o endereco e a resposta do ping...
+call :VALIDAR_DESTINO_PING %~1
 if "%EXTRA_STATUS%"=="VAZIO" goto :eof
 if defined EXTRA_ENDERECO (
   echo   [OK] %EXTRA_ENDERECO% respondeu ao ping IPv%~1.
@@ -5138,31 +5091,79 @@ echo } >>"%PVOZ%"
 echo if ($Teste -and -not $reproduziu) { exit 1 } >>"%PVOZ%"
 goto :eof
 
+:ESCOLHER_CONEXAO_TESTE
+set "CONEXAO_OPCAO="
+set "CONEXAO="
+set "CONEXAO_TIPO=WIFI"
+set "CONEXAO_BANDA="
+echo.
+echo  ----------------------------------------------------
+echo  CONEXAO USADA NO TESTE
+echo  Mantenha apenas uma conexao ativa no computador.
+echo    1 - Cabo de rede
+echo    2 - Wi-Fi 2.4 GHz
+echo    3 - Wi-Fi 5 GHz
+echo    4 - Wi-Fi 6 GHz
+echo    5 - Wi-Fi com banda nao informada
+set /p "CONEXAO_OPCAO=  Informe a conexao [1 a 5]: "
+if "!CONEXAO_OPCAO!"=="1" (
+  set "CONEXAO_TIPO=CABO"
+  set "CONEXAO=LAN por cabo"
+)
+if "!CONEXAO_OPCAO!"=="2" set "CONEXAO_BANDA=2.4 GHz"
+if "!CONEXAO_OPCAO!"=="3" set "CONEXAO_BANDA=5 GHz"
+if "!CONEXAO_OPCAO!"=="4" set "CONEXAO_BANDA=6 GHz"
+if "!CONEXAO_OPCAO!"=="5" set "CONEXAO=Wi-Fi com banda nao informada"
+if defined CONEXAO_BANDA set "CONEXAO=Wi-Fi %CONEXAO_BANDA%"
+if not defined CONEXAO (
+  echo   [AVISO] Escolha uma das opcoes de 1 a 5.
+  goto ESCOLHER_CONEXAO_TESTE
+)
+echo   [OK] Conexao informada: %CONEXAO%
+exit /b 0
+
 :: Confirma a quantidade de conexoes antes de medir.
 :VERIFICAR_CONEXAO_UNICA
-set "CONEXAO_ESTADO=ERRO"
+set "CONEXAO_ESTADO=INCONCLUSIVO"
 set "CONEXAO_ID="
-for /f "tokens=1,2" %%i in ('powershell -NoProfile -ExecutionPolicy Bypass -File "%PCONEXAO%" 2^>nul') do (
+for /f "tokens=1,2" %%i in ('powershell -NoProfile -ExecutionPolicy Bypass -File "%PCONEXAO%" ^<nul 2^>nul') do (
   set "CONEXAO_ESTADO=%%i"
   set "CONEXAO_ID=%%j"
 )
 if defined CONEXAO_ID if "%CONEXAO_ESTADO%"=="CABO" goto CONEXAO_UNICA_DETECTADA
 if defined CONEXAO_ID if "%CONEXAO_ESTADO%"=="WIFI" goto CONEXAO_UNICA_DETECTADA
+if "%CONEXAO_ESTADO%"=="CABO_WIFI" goto CONEXOES_SIMULTANEAS
+if "%CONEXAO_ESTADO%"=="VARIAS" goto CONEXOES_SIMULTANEAS
+if /i not "%~1"=="INICIAR" exit /b 0
+color 0E
+echo.
+echo   O Windows nao conseguiu conferir os adaptadores ativos.
+echo   Confirme que deixou somente a conexao informada: %CONEXAO%
+echo   No cabo, desconecte o Wi-Fi. No Wi-Fi, retire o cabo.
+:CONFIRMAR_CONEXAO_UNICA_MANUAL
+set "CONEXAO_OPCAO="
+set /p "CONEXAO_OPCAO=  [S] So uma esta ativa   [R] Verificar de novo   [X] Sair: "
+if /i "!CONEXAO_OPCAO!"=="R" goto VERIFICAR_CONEXAO_UNICA
+if /i "!CONEXAO_OPCAO!"=="X" (color 0A & exit /b 1)
+if /i not "!CONEXAO_OPCAO!"=="S" goto CONFIRMAR_CONEXAO_UNICA_MANUAL
+color 0A
+exit /b 0
+
+:CONEXOES_SIMULTANEAS
 color 0E
 echo.
 echo   =====================================================
 echo   ATENCAO - TESTE BLOQUEADO
 if "%CONEXAO_ESTADO%"=="CABO_WIFI" echo   Cabo e Wi-Fi estao conectados ao mesmo tempo.
 if "%CONEXAO_ESTADO%"=="VARIAS" echo   Mais de uma conexao fisica esta ativa.
-if "%CONEXAO_ESTADO%"=="SEM_CONEXAO" echo   Conecte o computador ao cabo ou ao Wi-Fi.
-if "%CONEXAO_ESTADO%"=="ERRO" echo   Nao foi possivel verificar as conexoes no Windows.
 echo   Para continuar, deixe apenas uma conexao ativa.
 echo   No cabo, desconecte o Wi-Fi. No Wi-Fi, retire o cabo.
 goto OPCAO_RECHECAR_CONEXAO
 
 :CONEXAO_UNICA_DETECTADA
-if "%~1"=="" exit /b 0
-if "%CONEXAO_ID%"=="%~1" exit /b 0
+if /i not "%~1"=="INICIAR" exit /b 0
+if not defined CONEXAO_INICIAL_ID exit /b 0
+if "%CONEXAO_ID%"=="%CONEXAO_INICIAL_ID%" exit /b 0
 color 0E
 echo.
 echo   ATENCAO - A CONEXAO MUDOU DURANTE A CONFIGURACAO
