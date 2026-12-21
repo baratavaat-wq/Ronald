@@ -1,8 +1,4 @@
-LAUDO DE REDE v1095
-- Digite 3 nos minutos e confirme S para triagem rapida com previa de perdas a cada 5 s.
-- Coletas curtas exibem resultados preliminares. Mantenha 30 minutos para o laudo com nota.
-- Valida o destino de Internet antes de gravar o resumo do teste.
-- Confere o intervalo do Speedtest e identifica rodadas com dados fora de ordem.
-- Evita nota favoravel quando a coleta do roteador ou da internet esta incompleta.
-- Detalha rajadas e picos durante o Speedtest. Inclui as medidas de SAT no contexto da IA.
-- Prioriza o veredito no Telegram e informa quando falta o tempo real de coleta.
+LAUDO DE REDE v1083
+- Corrige a localizacao do Speedtest em subpastas como "testes de velocidade\speed teste".
+- A busca continua limitada as pastas comuns, com ate dois niveis de subpastas de teste. Arquivos ZIP nao sao selecionados como executaveis.
+- O resumo informa se o teste de velocidade foi desativado, se o EXE nao foi encontrado ou se faltou o log.
