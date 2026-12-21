@@ -1,4 +1,110 @@
-LAUDO DE REDE v1083
-- Corrige a localizacao do Speedtest em subpastas como "testes de velocidade\speed teste".
-- A busca continua limitada as pastas comuns, com ate dois niveis de subpastas de teste. Arquivos ZIP nao sao selecionados como executaveis.
-- O resumo informa se o teste de velocidade foi desativado, se o EXE nao foi encontrado ou se faltou o log.
+PUBLICACAO v1098
+Suba LAUDO_REDE.bat e novidades.txt primeiro. Suba versao.txt por ultimo.
+
+VOZ NO FINAL
+1 - Ler o resumo
+2 - Ler os resultados por destino
+3 ou ENTER - Sem voz
+4 - Testar o audio e voltar ao menu
+A leitura usa as vozes instaladas no Windows. O laudo e salvo antes da leitura.
+O teste inicial de audio aguarda ate 12 s. Na finalizacao, o laudo aguarda
+ate 8 s pela criacao do WAV e segue sem esperar a reproducao terminar.
+O audio fica em LAUDO_AUDIO.wav. Se o som falhar, verifique _controle\falha_voz.txt.
+No CMD classico, o script tenta suspender a selecao rapida com o mouse
+durante a finalizacao e restaura a opcao antes da IA. Nao altera o Registro.
+Se o CMD mostrar Selecionar no titulo, pressione ESC para sair da selecao.
+
+PERDA GLOBAL
+Uma tabela vale para todos os aparelhos e destinos, no cabo e no Wi-Fi.
+2,5% fica na faixa RUIM. Consulte PERFIS_DE_PERDA.txt.
+Rajadas, latencia e jitter entram na nota final.
+
+ABERTURA DOS TESTES
+O preparo do laudo e do Telegram ocorre depois da coleta.
+O Speedtest e procurado junto do BAT, no PATH, em Downloads
+e na Area de Trabalho. Se necessario, a busca inclui ate dois niveis
+de subpastas de teste, como "testes de velocidade\speed teste".
+Para usar uma copia em outro local, coloque o EXE junto do BAT
+ou inclua a pasta no PATH. VELOCIDADE_RESUMO.txt registra o motivo
+quando a medicao deixa de rodar.
+
+APARELHO TESTADO
+Digite o nome ou modelo livremente. Enter pula. O nome aparece no laudo
+como informacao do tecnico. Todos os modelos usam a escala global.
+
+METODO
+Ping mede resposta ICMP. Erro de resolucao do alvo fica separado da perda.
+IPv6 sem resposta e registrado como nao confirmado na checagem inicial.
+Asteriscos no tracert indicam falta de resposta do salto naquele prazo.
+As medidas ausentes ficam em branco no CSV de velocidade. Consulte SOB_CARGA para
+comparar as amostras durante e fora do teste de velocidade.
+
+VOZ E MEDICAO
+As opcoes 1 e 2 fazem um teste automatico de voz antes da coleta.
+O aviso de audio nao interrompe a coleta da rede.
+O Speedtest comeca depois de 30 s de pings, ou 15 s em teste de 1 minuto.
+O intervalo do Ookla padrao de 185 s conta do fim da rodada, e pode mudar.
+Para comparar latencia, deixe a ABA 9 desligada e evite outros trafegos.
+SOB_CARGA inclui P95 de ping e compara RTT com 20 respostas por periodo.
+
+DURACAO OBRIGATORIA
+Digite 20 para o teste principal. Enter sem valor repete a pergunta.
+Qualquer duracao diferente exige confirmar com S. N ou Enter volta
+para escolher os minutos. A confirmacao fica registrada no laudo.
+A nota exige ao menos 20 minutos reais de coleta e dados suficientes.
+Se encerrar antes, o resultado e preliminar, mesmo se tiver escolhido 20.
+
+IDENTIFICACAO E FINALIZACAO
+Tecnico, cliente, O.S. e duracao precisam ser preenchidos em cada
+atendimento antes de abrir os testes. O modelo do aparelho e opcional.
+Ao terminar a coleta, o script extrai as metricas e gera o laudo sem pedir uma observacao do tecnico.
+
+CONTAGEM ICMP
+Rajadas e variacao de RTT respeitam as mudancas entre fora de SAT e SAT.
+Erros de envio do Windows e falhas de resolucao aparecem em campos
+separados. Entram no percentual apenas as amostras de ping validas.
+
+O Fast esta temporariamente desativado nesta versao.
+
+CONEXAO PARA O TESTE
+Selecione cabo, Wi-Fi 2.4 GHz, 5 GHz ou 6 GHz. Se nao souber a banda,
+selecione Wi-Fi com banda nao informada. A escolha consta no laudo.
+Se o Windows nao conseguir conferir os adaptadores, confirme que
+somente a conexao informada esta ativa antes de iniciar.
+Use apenas uma conexao fisica, cabo ou Wi-Fi. Se houver duas ligadas,
+desconecte uma delas e aperte R para verificar de novo. O script confere
+a interface novamente antes de abrir os monitores. Caso troque de
+interface durante a configuracao, reabra o laudo para iniciar na nova rede.
+
+IP DO ROTEADOR
+Depois da duracao e antes dos alvos extras, digite o IPv4 do roteador.
+Use S para confirmar ou N para corrigir. A confirmacao e obrigatoria para iniciar os monitores.
+O Ping Modem usa o endereco informado, mesmo se o roteador nao responder
+ao ping. O IP aparece no laudo como dado informado pelo tecnico.
+
+PING EXTRA IPv4 E IPv6
+Digite um IP ou um nome de host. A aba extra so abre depois de receber
+uma resposta de ping na familia selecionada. Para nomes de host, o
+monitor e o laudo usam o IP confirmado na verificacao.
+Em caso de erro, escolha S para corrigir ou N para seguir sem o alvo.
+ENTER no campo de endereco tambem segue sem o alvo.
+
+ATUALIZACAO PELO GITHUB
+O script usa o curl do Windows quando disponivel e tenta o PowerShell
+se o primeiro metodo falhar. O numero anunciado em versao.txt deve
+corresponder ao VER do LAUDO_REDE.bat publicado na raiz do ramo main.
+
+CONFERENCIA DA MEDICAO
+PERDA_PACOTES.csv mostra a perda total de cada alvo, com contagens
+por periodo. RTT, mediana, variacao e picos principais usam amostras
+fora do Speedtest. SOB_CARGA.csv detalha os dois periodos por alvo.
+O ping do Windows informa tempos inteiros. Respostas abaixo de 1 ms
+ficam contadas em coluna propria e usam 1 ms nos calculos.
+Quando faltam pares consecutivos de respostas da internet fora de SAT,
+o score fica sem calculo. A escala de notas e interna.
+
+COLETA INCOMPLETA
+Sem amostras fora de SAT no roteador ou na internet, ou com erros de envio ou DNS nesses dois alvos, o score fica suspenso. Perdas e classificacoes ruins permanecem visiveis. Repita o teste.
+
+TRIAGEM RAPIDA DE APARELHOS
+Digite 3 nos minutos e confirme com S. A previa a cada 5 s mostra perda total, perda sob carga e erros locais do roteador e internet. A triagem dispensa os detalhes do adaptador e o tracert. Speedtest continua opcional. Coletas abaixo de 20 minutos ou sem duracao confirmada ficam sem nota numerica. Para confirmar, repita com 20 minutos.
