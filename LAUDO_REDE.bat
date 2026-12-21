@@ -23,7 +23,7 @@ set "AQUI=%~dp0"
 ::   Troque so este numero. Tudo abaixo se ajusta sozinho:
 ::   titulo, cabecalhos, telas e a checagem do GitHub.
 :: +=======================================================+
-set "VER=1095"
+set "VER=1098"
 title LAUDO DE REDE v%VER% - por Ronald
 set "VERSAO_LOCAL=%VER%"
 set "RAW_BASE=https://raw.githubusercontent.com/baratavaat-wq/Ronald/main/"
@@ -227,13 +227,12 @@ set "SRV_CONEX_UP=4"
 :: +=======================================================+
 ::   ABA PRINCIPAL  -  cronometro, voz e veredito
 ::   TEMPO : o script PERGUNTA os MINUTOS ao rodar.
-::           Abaixo so o valor PADRAO (ao dar ENTER)
+::           O preenchimento e obrigatorio. ENTER repete a pergunta.
 ::   VOZ   : escolhida no inicio de cada teste
 ::   MUDA  : IPV6_NO_VEREDITO = 0 nao reprova / 1 reprova
 ::   MUDA  : TESTAR_IPV6 = auto / sim / nao
 :: +=======================================================+
-set "MINUTOS_RECOMENDADOS=30"
-set "PRAZO_RESPOSTA_LIVE=60"
+set "MINUTOS_RECOMENDADOS=20"
 set "VOZ_MODO=nao"
 set "PVOZ="
 set "IPV6_NO_VEREDITO=0"
@@ -466,8 +465,8 @@ set "TRIAGEM_RAPIDA="
 echo.
 echo  ----------------------------------------------------
 echo  TEMPO DE TESTE - PREENCHIMENTO OBRIGATORIO
-echo  Tempo recomendado: %MINUTOS_RECOMENDADOS% minutos.
-echo  Digite %MINUTOS_RECOMENDADOS% para usar o tempo recomendado.
+echo  Teste principal: %MINUTOS_RECOMENDADOS% minutos.
+echo  Digite %MINUTOS_RECOMENDADOS% para o teste completo. Tempos menores geram previa sem nota.
 echo  Digite 3 para TRIAGEM RAPIDA de aparelho, com previa a cada 5 s.
 echo  A triagem pula detalhes do adaptador e tracert. Nao aprova o aparelho.
 echo.
@@ -821,6 +820,7 @@ if defined APARELHO echo APARELHO       : !APARELHO!
 echo PERFIL DE PERDA: GLOBAL
 echo CONEXAO        : %CONEXAO% ^(informada pelo tecnico^)
 echo DURACAO        : %MINUTOS% minutos ^(planejado^)
+echo TESTE PRINCIPAL: %MINUTOS_RECOMENDADOS% minutos
 if defined DURACAO_FORA_PADRAO echo TEMPO FORA DO RECOMENDADO confirmado pelo tecnico.
 if defined TRIAGEM_RAPIDA echo TRIAGEM RAPIDA: previa de 3 min, sem detalhes do adaptador e sem tracert.
 echo COMPUTADOR     : %COMPUTERNAME%
@@ -1282,8 +1282,7 @@ if /i "%SATURA%"=="S" (
   echo   Ping e perda sob carga terao uma analise separada.
   echo   A perda total continua entrando na classificacao geral.
   echo.
-  echo   Se a live travar, registre ao final. Isso precisa ser
-  echo   investigado; o teste sozinho nao identifica defeito na ONU.
+  echo   O teste sozinho nao identifica defeito na ONU.
   echo.
   echo   Para um veredito de latencia limpo, rode um teste
   echo   SEM speedtest ^(de preferencia no cabo^).
@@ -1437,7 +1436,7 @@ echo Register-LaudoWorker >>"%PBEEP%"
 echo try { >>"%PBEEP%"
 echo $stats=@{Timeout=0;High=0;SendError=0} >>"%PBEEP%"
 echo if (-not $limite) { $limite = 100 } >>"%PBEEP%"
-echo if (-not $qtd) { $qtd = 1800 } >>"%PBEEP%"
+echo if (-not $qtd) { $qtd = (%MINUTOS_RECOMENDADOS% * 60) } >>"%PBEEP%"
 
 
 echo $ver = "IPv4" >>"%PBEEP%"
@@ -1490,11 +1489,11 @@ echo exit 0 >>"%PBEEP%"
 set "PWAIT=%TEMP%\aguardar_%STAMP%_%RANDOM%.ps1"
 del "%PWAIT%" >nul 2>&1
 echo param($segundos, $gw, $alvo, $mins, $tec, $conx, $controlFolder) >>"%PWAIT%"
-echo if (-not $segundos) { $segundos = 900 } >>"%PWAIT%"
+echo if (-not $segundos) { $segundos = (%MINUTOS_RECOMENDADOS% * 60) } >>"%PWAIT%"
 echo $keys=$false; try { if (-not [Console]::IsInputRedirected) { $oldKeys=[Console]::TreatControlCAsInput; [Console]::TreatControlCAsInput=$true; $keys=$true } } catch {} >>"%PWAIT%"
 echo $hb = Join-Path $controlFolder 'heartbeat.flag' >>"%PWAIT%"
-echo $fim = (Get-Date).AddSeconds([int]$segundos) >>"%PWAIT%"
-echo $ini = Get-Date >>"%PWAIT%"
+echo $total = [int]$segundos >>"%PWAIT%"
+echo $clock = [Diagnostics.Stopwatch]::StartNew() >>"%PWAIT%"
 echo $durFile = Join-Path $controlFolder 'tempo_seg.txt' >>"%PWAIT%"
 echo function Get-LaudoPingSample([string]$line) { >>"%PWAIT%"
 echo     if ($line -match '(?i)(encontrar o host^|find host^|unknown host^|could not resolve)') { >>"%PWAIT%"
@@ -1534,9 +1533,9 @@ echo } >>"%PWAIT%"
 echo $quick=($env:TRIAGEM_RAPIDA -eq 'S') >>"%PWAIT%"
 echo $nextView=[datetime]::MinValue >>"%PWAIT%"
 echo try { >>"%PWAIT%"
-echo while ((Get-Date) -lt $fim) { >>"%PWAIT%"
+echo while ($clock.Elapsed.TotalSeconds -lt $total) { >>"%PWAIT%"
 echo try { Set-Content -Path $hb -Value ([string](Get-Date).Ticks) -ErrorAction SilentlyContinue } catch {} >>"%PWAIT%"
-echo $rest = [int][math]::Floor(($fim - (Get-Date)).TotalSeconds) >>"%PWAIT%"
+echo $rest = [int][math]::Ceiling($total - $clock.Elapsed.TotalSeconds) >>"%PWAIT%"
 echo if ($rest -lt 0) { $rest = 0 } >>"%PWAIT%"
 echo $m = [int][math]::Floor($rest / 60) >>"%PWAIT%"
 echo $s = $rest - ($m * 60) >>"%PWAIT%"
@@ -1556,7 +1555,7 @@ echo         $viewRouter=Get-QuickView (Join-Path $dir 'ping_modem.txt') 'Rotead
 echo         $viewWeb=Get-QuickView (Join-Path $dir 'ping_internet.txt') 'Internet' >>"%PWAIT%"
 echo         $nextView=(Get-Date).AddSeconds(5) >>"%PWAIT%"
 echo     } >>"%PWAIT%"
-echo     Write-Host '  TRIAGEM RAPIDA - previa a cada 5 s. Confirme em 30 minutos.' -ForegroundColor Yellow >>"%PWAIT%"
+echo     Write-Host '  TRIAGEM RAPIDA - previa a cada 5 s. Confirme em %MINUTOS_RECOMENDADOS% minutos.' -ForegroundColor Yellow >>"%PWAIT%"
 echo     Write-Host $viewRouter >>"%PWAIT%"
 echo     Write-Host $viewWeb >>"%PWAIT%"
 echo } >>"%PWAIT%"
@@ -1565,8 +1564,8 @@ echo Write-Host "  Aperte F para encerrar agora e gerar o laudo." -ForegroundCol
 echo Write-Host "  Nesta janela, Ctrl+C tambem encerra e gera o laudo." -ForegroundColor Yellow >>"%PWAIT%"
 echo } else { Write-Host '  Teclado indisponivel. Encerramento automatico no fim do tempo.' } >>"%PWAIT%"
 echo Write-Host "=====================================================" >>"%PWAIT%"
-echo $t0 = Get-Date >>"%PWAIT%"
-echo while (((Get-Date) - $t0).TotalMilliseconds -lt 1000) { >>"%PWAIT%"
+echo $nextTick = $total - $rest + 1 >>"%PWAIT%"
+echo while ($clock.Elapsed.TotalSeconds -lt $nextTick) { >>"%PWAIT%"
 echo if ($keys -and [Console]::KeyAvailable) { >>"%PWAIT%"
 echo $k = [Console]::ReadKey($true) >>"%PWAIT%"
 echo if ($k.Key -eq 'F') { return } >>"%PWAIT%"
@@ -1577,7 +1576,7 @@ echo } >>"%PWAIT%"
 echo } >>"%PWAIT%"
 echo } finally { >>"%PWAIT%"
 echo if ($keys) { try { [Console]::TreatControlCAsInput=$oldKeys } catch {} } >>"%PWAIT%"
-echo $dec = [int][math]::Round(((Get-Date) - $ini).TotalSeconds) >>"%PWAIT%"
+echo $dec = [int][math]::Floor($clock.Elapsed.TotalSeconds) >>"%PWAIT%"
 echo try { [System.IO.File]::WriteAllText($durFile, [string]$dec) } catch {} >>"%PWAIT%"
 echo } >>"%PWAIT%"
 
@@ -2014,6 +2013,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "%PWAIT%" %QTD_PING% "%GW%" 
 :FINALIZAR
 cls
 echo Encerrando testes e gerando laudo tecnico...
+echo Se aparecer Selecionar no titulo do CMD, pressione ESC para continuar.
 rem ---- duracao REAL do teste (le o que o contador PWAIT gravou) ----
 rem   se o tecnico apertar F e encerrar antes, o laudo mostra o tempo
 rem   que REALMENTE rodou, e nao o tempo pedido la no inicio.
@@ -2043,6 +2043,30 @@ if errorlevel 1 (
   exit /b 1
 )
 echo Preparando o resumo de velocidade...
+set "PQE=%TEMP%\lr_console_%STAMP%_%RANDOM%_%RANDOM%.ps1"
+echo param([switch]$Restore) >>"%PQE%"
+echo $ErrorActionPreference='Stop' >>"%PQE%"
+echo try { >>"%PQE%"
+echo     if ([Console]::IsInputRedirected -or $env:WT_SESSION) { return } >>"%PQE%"
+echo     $decl='[System.Runtime.InteropServices.DllImport("kernel32.dll")] public static extern System.IntPtr GetStdHandle(int n);' >>"%PQE%"
+echo     $decl+='[System.Runtime.InteropServices.DllImport("kernel32.dll")] public static extern bool GetConsoleMode(System.IntPtr h, out int mode);' >>"%PQE%"
+echo     $decl+='[System.Runtime.InteropServices.DllImport("kernel32.dll")] public static extern bool SetConsoleMode(System.IntPtr h, int mode);' >>"%PQE%"
+echo     Add-Type -Name LocalInput -Namespace Laudo -MemberDefinition $decl >>"%PQE%"
+echo     $handle=[Laudo.LocalInput]::GetStdHandle(-10) >>"%PQE%"
+echo     $mode=0 >>"%PQE%"
+echo     if (-not [Laudo.LocalInput]::GetConsoleMode($handle,[ref]$mode)) { return } >>"%PQE%"
+echo     $flag=$PSCommandPath+'.ativo' >>"%PQE%"
+echo     if ($Restore) { >>"%PQE%"
+echo         if ([IO.File]::Exists($flag)) { >>"%PQE%"
+echo             [void][Laudo.LocalInput]::SetConsoleMode($handle,($mode -bor 128 -bor 64)) >>"%PQE%"
+echo             [IO.File]::Delete($flag) >>"%PQE%"
+echo         } >>"%PQE%"
+echo     } elseif ($mode -band 64) { >>"%PQE%"
+echo         [IO.File]::WriteAllText($flag,'1') >>"%PQE%"
+echo         if (-not [Laudo.LocalInput]::SetConsoleMode($handle,(($mode -bor 128) -band (-bnot 64)))) { [IO.File]::Delete($flag) } >>"%PQE%"
+echo     } >>"%PQE%"
+echo } catch { return } >>"%PQE%"
+if not defined WT_SESSION powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%PQE%" >nul 2>&1
 set "PMET=%TEMP%\lr_metricas_%STAMP%_%RANDOM%.ps1"
 del "%PMET%" >nul 2>&1
 echo param([string]$Pasta) >>"%PMET%"
@@ -2130,112 +2154,11 @@ echo Set-Content -LiteralPath (Join-Path $Pasta 'VELOCIDADE_RESUMO.txt') -Value 
 powershell -NoProfile -ExecutionPolicy Bypass -File "%PMET%" "%LAUDO%"
 if errorlevel 1 (
   echo [ERRO] Falha ao extrair metricas de velocidade. Logs brutos preservados em %LAUDO%
+  if defined PQE if exist "%PQE%.ativo" powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%PQE%" -Restore >nul 2>&1
+  if defined PQE if exist "%PQE%" del /q "%PQE%" >nul 2>&1
   pause
   exit /b 1
 )
-
-:: v1057 - relato humano da live, apos encerrar testes e antes do laudo.
-set "LIVE_RELATO=NAO ACOMPANHADA - o script nao monitora a live."
-if /i not "%SATURA%"=="S" goto LIVE_REGISTRAR
-:: Destaque do menu: laranja no Windows Terminal, ambar no CMD classico.
-set "LIVE_ESC="
-if defined WT_SESSION for /f "delims=" %%E in ('powershell -NoProfile -Command "[char]27"') do set "LIVE_ESC=%%E"
-color 06
-if defined LIVE_ESC echo %LIVE_ESC%[38;2;255;165;0m
-echo.
-echo   ========================================================
-echo   ATENCAO - SELECIONE UMA OPCAO PARA FINALIZAR
-echo   VIDEO OU LIVE OBSERVADO DURANTE O ATENDIMENTO - observacao do tecnico
-echo   S = travou durante o teste de velocidade
-echo   F = travou sem teste de velocidade rodando
-echo   N = foi acompanhado e nao travou
-echo   A = nao foi acompanhado
-echo   ========================================================
-echo   Se nao responder em %PRAZO_RESPOSTA_LIVE% segundos, sera registrado A.
-set "PSEL=%TEMP%\lr_escolha_%STAMP%_%RANDOM%.ps1"
-del "%PSEL%" >nul 2>&1
-echo param([int]$Segundos=%PRAZO_RESPOSTA_LIVE%,[string]$Resultado) >>"%PSEL%"
-echo $ErrorActionPreference='Stop' >>"%PSEL%"
-echo $map=@{S=1;F=2;N=3;A=4} >>"%PSEL%"
-echo $selected=$null >>"%PSEL%"
-echo $seconds=[math]::Max(1,$Segundos) >>"%PSEL%"
-echo $watch=[Diagnostics.Stopwatch]::StartNew() >>"%PSEL%"
-echo $last=-1 >>"%PSEL%"
-echo $redirected=$true >>"%PSEL%"
-echo $reader=$null >>"%PSEL%"
-echo $readTask=$null >>"%PSEL%"
-echo $oldControlMode=$null >>"%PSEL%"
-echo try { >>"%PSEL%"
-echo     try { >>"%PSEL%"
-echo         $redirected=[Console]::IsInputRedirected >>"%PSEL%"
-echo         if(-not $redirected){ >>"%PSEL%"
-echo             $oldControlMode=[Console]::TreatControlCAsInput >>"%PSEL%"
-echo             [Console]::TreatControlCAsInput=$true >>"%PSEL%"
-echo         } >>"%PSEL%"
-echo     }catch{$redirected=$true} >>"%PSEL%"
-echo     if($redirected){ >>"%PSEL%"
-echo         $reader=New-Object IO.StreamReader([Console]::OpenStandardInput()) >>"%PSEL%"
-echo         $readTask=$reader.ReadLineAsync() >>"%PSEL%"
-echo     } >>"%PSEL%"
-echo     while($watch.Elapsed.TotalSeconds -lt $seconds){ >>"%PSEL%"
-echo         $remaining=[math]::Max(1,[int][math]::Ceiling($seconds-$watch.Elapsed.TotalSeconds)) >>"%PSEL%"
-echo         if($remaining -ne $last){ >>"%PSEL%"
-echo             Write-Host -NoNewline (([string][char]13)+'  Escolha S, F, N ou A - '+$remaining+'s restantes (sem resposta = A):     ') >>"%PSEL%"
-echo             $last=$remaining >>"%PSEL%"
-echo         } >>"%PSEL%"
-echo         $key='' >>"%PSEL%"
-echo         if($redirected){ >>"%PSEL%"
-echo             if($null -ne $readTask -and $readTask.IsCompleted){ >>"%PSEL%"
-echo                 $line=$readTask.GetAwaiter().GetResult() >>"%PSEL%"
-echo                 if($null -eq $line){$readTask=$null} >>"%PSEL%"
-echo                 else{ >>"%PSEL%"
-echo                     $line=$line.Trim() >>"%PSEL%"
-echo                     if($line.Length -gt 0){$key=$line.Substring(0,1).ToUpperInvariant()} >>"%PSEL%"
-echo                     $readTask=$reader.ReadLineAsync() >>"%PSEL%"
-echo                 } >>"%PSEL%"
-echo             } >>"%PSEL%"
-echo         }else{ >>"%PSEL%"
-echo             try { >>"%PSEL%"
-echo                 if([Console]::KeyAvailable){$key=([string][Console]::ReadKey($true).KeyChar).ToUpperInvariant()} >>"%PSEL%"
-echo             }catch{ >>"%PSEL%"
-echo                 $redirected=$true >>"%PSEL%"
-echo                 $reader=New-Object IO.StreamReader([Console]::OpenStandardInput()) >>"%PSEL%"
-echo                 $readTask=$reader.ReadLineAsync() >>"%PSEL%"
-echo             } >>"%PSEL%"
-echo         } >>"%PSEL%"
-echo         if($map.ContainsKey($key)){$selected=$key;break} >>"%PSEL%"
-echo         Start-Sleep -Milliseconds 50 >>"%PSEL%"
-echo     } >>"%PSEL%"
-echo     Write-Host '' >>"%PSEL%"
-echo     if($null -eq $selected){ >>"%PSEL%"
-echo         $result='A_AUTOMATICO' >>"%PSEL%"
-echo         Write-Host '  Tempo esgotado. Registrado A - nao foi acompanhado.' >>"%PSEL%"
-echo     }else{ >>"%PSEL%"
-echo         $result=$selected >>"%PSEL%"
-echo         Write-Host ('  Opcao registrada: '+$selected) >>"%PSEL%"
-echo     } >>"%PSEL%"
-echo     if($Resultado){[IO.File]::WriteAllText($Resultado,$result,(New-Object Text.UTF8Encoding($false)))} >>"%PSEL%"
-echo } finally { >>"%PSEL%"
-echo     if($null -ne $oldControlMode){try{[Console]::TreatControlCAsInput=$oldControlMode}catch{}} >>"%PSEL%"
-echo } >>"%PSEL%"
-echo exit 0 >>"%PSEL%"
-set "LIVE_RES=%CTL%\live_escolha_%RANDOM%.txt"
-powershell -NoProfile -ExecutionPolicy Bypass -File "%PSEL%" -Segundos %PRAZO_RESPOSTA_LIVE% -Resultado "%LIVE_RES%"
-set "LIVE_OP=4"
-set "LIVE_RESPOSTA="
-if exist "%LIVE_RES%" set /p "LIVE_RESPOSTA="<"%LIVE_RES%"
-if not defined LIVE_RESPOSTA set "LIVE_RELATO=NAO REGISTRADO - a pergunta sobre a live ficou indisponivel."
-if /i "%LIVE_RESPOSTA%"=="S" set "LIVE_OP=1"
-if /i "%LIVE_RESPOSTA%"=="F" set "LIVE_OP=2"
-if /i "%LIVE_RESPOSTA%"=="N" set "LIVE_OP=3"
-if /i "%LIVE_RESPOSTA%"=="A_AUTOMATICO" set "LIVE_RELATO=NAO ACOMPANHADO - sem resposta do tecnico em %PRAZO_RESPOSTA_LIVE% segundos; opcao A automatica."
-if defined LIVE_ESC echo %LIVE_ESC%[0m
-color 0A
-if "%LIVE_OP%"=="1" set "LIVE_RELATO=TRAVOU DURANTE o teste de velocidade - relato do tecnico; causa nao determinada."
-if "%LIVE_OP%"=="2" set "LIVE_RELATO=TRAVOU FORA do teste de velocidade - relato do tecnico sobre video/live; causa nao determinada."
-if "%LIVE_OP%"=="3" set "LIVE_RELATO=ACOMPANHADA SEM TRAVAR neste atendimento - relato do tecnico."
-:LIVE_REGISTRAR
->"%LAUDO%\OBSERVACAO_LIVE.txt" echo %LIVE_RELATO%
 
 echo Gerando o laudo...
 :: =========================================================
@@ -2444,7 +2367,7 @@ echo $tg += $perfilNota >>"%PFALA%"
 echo if ($satur -eq 'S') { $tg += "OBS METODO: [SAT] marca teste de velocidade ativo. Ping medio/maximo e jitter gerais usam amostras fora de [SAT]; perda total inclui os dois periodos. Consulte SOB CARGA no ZIP. [SAT] nao descarta falha nem confirma defeito na ONU." } >>"%PFALA%"
 echo if ($satur -eq 'S' -and $conx -match '2\.4') { $tg += "OBS BANDA: Wi-Fi 2.4 GHz pode sofrer disputa do meio durante o teste. A origem da piora nao foi comprovada. Comparar em 5 GHz e no cabo." } >>"%PFALA%"
 echo # v1057: medidas sob carga preservadas, separadas da latencia fora de SAT. >>"%PFALA%"
-echo $carga = @('COMPARACAO FORA DE SAT / SOB CARGA - TESTES DE VELOCIDADE', '[SAT] indica teste ativo, nao comprova saturacao nem a causa de uma falha.', 'Fora de SAT pode incluir outros trafegos, inclusive ABA 9.', 'Enviados abaixo sao tentativas ICMP, nao trafego da live.', '') >>"%PFALA%"
+echo $carga = @('COMPARACAO FORA DE SAT / SOB CARGA - TESTES DE VELOCIDADE', '[SAT] indica teste ativo, nao comprova saturacao nem a causa de uma falha.', 'Fora de SAT pode incluir outros trafegos, inclusive ABA 9.', 'Enviados abaixo sao tentativas ICMP.', '') >>"%PFALA%"
 echo $csvCarga = @('alvo;periodo;enviados;respondidos;perdidos;perda_percentual;ping_min_ms;ping_medio_ms;ping_max_ms;maior_rajada;ping_p95_ms;erros_envio;erros_resolucao;variacao_media_rtt_ms;pares_rtt;respostas_menor_1ms') >>"%PFALA%"
 echo $carga += 'P95: valor que cobre 95 por cento dos RTTs observados, exibido com pelo menos 20 respostas no periodo.' >>"%PFALA%"
 echo $temCarga = $false >>"%PFALA%"
@@ -2495,20 +2418,13 @@ echo     } >>"%PFALA%"
 echo     if ($amCarga[1].P -gt 0) { $carga += '  ATENCAO: houve perda ICMP durante o teste. Preservada para investigacao; [SAT] nao torna a perda inofensiva.' } >>"%PFALA%"
 echo     $carga += '' >>"%PFALA%"
 echo } >>"%PFALA%"
-echo $live = 'NAO ACOMPANHADA - o script nao monitora a reproducao/transmissao da live.' >>"%PFALA%"
-echo $obsLive = Join-Path $pasta 'OBSERVACAO_LIVE.txt' >>"%PFALA%"
-echo if (Test-Path $obsLive) { $live = (Get-Content $obsLive -Raw).Trim() } >>"%PFALA%"
-echo $liveTravou = ($live -match '^^TRAVOU') >>"%PFALA%"
 echo if ($satur -eq 'S' -and -not $temCarga) { $carga += 'ATENCAO: teste de velocidade habilitado, mas sem amostras [SAT] validas. Comportamento sob carga nao avaliado.' } >>"%PFALA%"
-echo $carga += 'LIVE - OBSERVACAO DO TECNICO: ' + $live >>"%PFALA%"
-echo $carga += 'Aptidao por ping e estimativa; nao mede bitrate, buffer, quadros perdidos nem o servidor da live.' >>"%PFALA%"
-echo $carga += 'Se a live trava sob carga, investigar disputa de banda, filas, Wi-Fi, capacidade do roteador/ONU, erros do enlace e caminho ate o servico. O teste nao isola a causa.' >>"%PFALA%"
+echo $carga += 'O ping mede a resposta ICMP. A qualidade de reproducao de video nao foi medida.' >>"%PFALA%"
+echo $carga += 'Se houver piora sob carga, verifique a disputa por banda, as filas, o Wi-Fi e os erros do enlace.' >>"%PFALA%"
 echo $carga += 'Comparar no cabo com e sem carga, separar download/upload, consultar erros/descartes, sinal optico e eventos da ONU/OLT. Em suspeita da ONU, repetir com equipamento conhecido bom mantendo as demais condicoes e verificar se a falha acompanha a troca.' >>"%PFALA%"
-echo $carga += 'Ping bom fora de SAT nao aprova uma live que travou; ping ruim sozinho nao confirma defeito fisico na ONU.' >>"%PFALA%"
+echo $carga += 'Ping ruim sozinho nao confirma defeito fisico na ONU.' >>"%PFALA%"
 echo Set-Content -Path (Join-Path $pasta 'SOB_CARGA.txt') -Value $carga -Encoding UTF8 >>"%PFALA%"
 echo Set-Content -Path (Join-Path $pasta 'SOB_CARGA.csv') -Value $csvCarga -Encoding UTF8 >>"%PFALA%"
-echo if ($liveTravou) { $avisoLive = 'ATENCAO - LIVE TRAVOU, relatado pelo tecnico. Falha de uso a investigar; causa nao determinada. A nota geral nao aprova a live.' } >>"%PFALA%"
-echo else { $avisoLive = 'LIVE: ' + $live + ' A nota geral por ICMP nao garante qualidade da live sob carga.' } >>"%PFALA%"
 echo $velResumo=@() >>"%PFALA%"
 echo $velFile=Join-Path $pasta 'VELOCIDADE_RESUMO.txt' >>"%PFALA%"
 echo if(Test-Path $velFile){$velResumo=@(Get-Content $velFile -Encoding UTF8)} >>"%PFALA%"
@@ -2633,7 +2549,7 @@ echo if ($maxObs) { $maxLbl += '* (pico isolado)' } >>"%PFALA%"
 echo $notaTxt = 'perda ' + $ESC[$nPer] + ' / medio ' + $medLabel + ' / maximo ' + $maxLbl + ' / variacao ' + $jitLabel >>"%PFALA%"
 echo if ($maxObs -ne "") { if ($obs -eq "") { $obs = $maxObs } else { $obs = $obs + ". " + $maxObs } } >>"%PFALA%"
 echo if ($pior -ge 3 -and $obs -eq "") { $obs = "sem perda relevante, porem a latencia reprova: " + $quem } >>"%PFALA%"
-echo if ($classe -like "PROBLEMA*" -and $env -gt 0 -and $env -lt 300) { $obs = $obs + ". Amostra de " + $env + " pacotes e pequena - confirmar com teste de 5 minutos ou mais" } >>"%PFALA%"
+echo if ($classe -like "PROBLEMA*" -and $env -gt 0 -and $env -lt 300) { $obs = $obs + ". Amostra de " + $env + " pacotes e pequena - confirmar com teste de %MINUTOS_RECOMENDADOS% minutos ou mais" } >>"%PFALA%"
 echo $clsA[$i] = $classe >>"%PFALA%"
 echo } >>"%PFALA%"
 echo $ana = "" >>"%PFALA%"
@@ -2730,20 +2646,19 @@ echo if ($score -ge 90) { $scLbl = "EXCELENTE" } elseif ($score -ge 75) { $scLbl
 echo $scoreTexto = [string]$score + '/100 (' + $scLbl + ')' >>"%PFALA%"
 echo } >>"%PFALA%"
 echo $triagem = ($env:TRIAGEM_RAPIDA -eq 'S') >>"%PFALA%"
-echo $shortRun = ($env:SEG_REAIS -match '^^\d+$' -and [double]$env:SEG_REAIS -lt 1800) >>"%PFALA%"
+echo $shortRun = ($env:SEG_REAIS -notmatch '^^\d+$' -or [double]$env:SEG_REAIS -lt (%MINUTOS_RECOMENDADOS% * 60)) >>"%PFALA%"
 echo if ($triagem -or $shortRun -or $mins -eq 'nao registrada') { >>"%PFALA%"
 echo     $tag=if ($triagem) { 'TRIAGEM RAPIDA' } else { 'RESULTADO PRELIMINAR' } >>"%PFALA%"
-echo     $alertas = @('Amostra curta ou duracao nao confirmada. Nao aprova o aparelho. Confirme com 30 minutos.') + $alertas >>"%PFALA%"
+echo     $alertas = @('Amostra curta ou duracao nao confirmada. Nao aprova o aparelho. Confirme com %MINUTOS_RECOMENDADOS% minutos.') + $alertas >>"%PFALA%"
 echo     $resultadoGeral = $tag + ' - ' + $resultadoGeral >>"%PFALA%"
-echo     $scoreTexto = 'NAO CALCULADO - duracao inferior a 30 minutos ou nao registrada' >>"%PFALA%"
+echo     $scoreTexto = 'NAO CALCULADO - duracao inferior a %MINUTOS_RECOMENDADOS% minutos ou nao registrada' >>"%PFALA%"
 echo } >>"%PFALA%"
 echo $eh24 = ($conx -match '2\.4') >>"%PFALA%"
 echo $duplo = ($conx -match '(?i)^^ATENCAO') >>"%PFALA%"
-echo $diagT = @('Perfil global de perda ICMP.','Compare os destinos e confirme a causa com outra coleta e com os registros do equipamento.', $avisoLive) >>"%PFALA%"
+echo $diagT = @('Perfil global de perda ICMP.','Compare os destinos e confirme a causa com outra coleta e com os registros do equipamento.') >>"%PFALA%"
 echo $curto = 'Classificacao do teste: ' + $resultadoGeral + '. ' >>"%PFALA%"
 echo if ($worstTarget -and $resultadoGeral -notlike 'INCONCLUSIVO*') { $curto += 'Alvo com essa classificacao: ' + $worstTarget + '. ' } >>"%PFALA%"
 echo if ($alertas.Count) { $curto += ($alertas -join ' ') + ' ' } >>"%PFALA%"
-echo $curto += $avisoLive >>"%PFALA%"
 echo $conf = 'LIMITADA PARA IDENTIFICAR A CAUSA' >>"%PFALA%"
 echo $confTxt = 'as respostas ICMP dependem do destino e da rota' >>"%PFALA%"
 echo $sinais = @('Compare o roteador e os destinos externos no mesmo periodo.') >>"%PFALA%"
@@ -2783,7 +2698,7 @@ echo if ($pMax -le 3 -and $rtt -le 300) { $sNav = "OK" } elseif ($pMax -le 5) { 
 echo $dg += '  Estimativa com perda total da internet e RTT fora de SAT. Limites de perda em porcentagem.' >>"%PFALA%"
 echo $dg += "  VoIP / chamada .........: " + $sVoip + "   limite: perda 1, jitter 30 ms, RTT 150 ms" >>"%PFALA%"
 echo $dg += "  Jogo online ............: " + $sJogo + "   limite: perda 0.5, jitter 20 ms, RTT 80 ms" >>"%PFALA%"
-echo $dg += "  Streaming / video ICMP .: " + $sStr + "   estimativa por ping; nao aprova live sob carga" >>"%PFALA%"
+echo $dg += "  Streaming / video ICMP .: " + $sStr + "   estimativa por ping, sem medir a reproducao" >>"%PFALA%"
 echo $dg += "  Navegacao / trabalho ...: " + $sNav + "   limite: perda 3, RTT 300 ms" >>"%PFALA%"
 echo } >>"%PFALA%"
 echo if ($eh24 -and ($totHi -gt 0 -or $toTA[0] -gt 0)) { >>"%PFALA%"
@@ -2897,7 +2812,6 @@ echo $topo += "  SCORE .....: " + $scoreTexto >>"%PFALA%"
 echo $topo += '  Internet fora de SAT: ' + (Format-Period $periodosAlvo[1][0]) >>"%PFALA%"
 echo if ($satur -eq 'S' -or $periodosAlvo[1][1].N) { $topo += '  Internet durante SAT: ' + (Format-Period $periodosAlvo[1][1]) } >>"%PFALA%"
 echo $topo += '  Confianca .: ' + $conf >>"%PFALA%"
-echo $topo += "  " + $avisoLive >>"%PFALA%"
 echo $topo += "" >>"%PFALA%"
 echo $topo += "  " + $curto >>"%PFALA%"
 echo $topo += "=========================================================" >>"%PFALA%"
@@ -2908,7 +2822,7 @@ echo $notaGeral = $resultadoGeral >>"%PFALA%"
 echo $resumoDiag = "" >>"%PFALA%"
 echo if ($diagT.Count -ge 1) { $resumoDiag = $diagT[0] } >>"%PFALA%"
 echo if ($diagT.Count -ge 2) { $resumoDiag = $resumoDiag + " " + $diagT[1] } >>"%PFALA%"
-echo $tg = @('==== VEREDITO ====', ('RESULTADO: ' + $notaGeral), ('SCORE: ' + $scoreTexto), $avisoLive) + $alertas + @($resumoDiag, ('Confianca: ' + $conf), '') + $tg >>"%PFALA%"
+echo $tg = @('==== VEREDITO ====', ('RESULTADO: ' + $notaGeral), ('SCORE: ' + $scoreTexto)) + $alertas + @($resumoDiag, ('Confianca: ' + $conf), '') + $tg >>"%PFALA%"
 echo $tg += '^>^> Veja a evidencia tecnica no ZIP.' >>"%PFALA%"
 echo $tgTxt = ($tg -join "`r`n") >>"%PFALA%"
 echo if ($tgTxt.Length -gt 3800) { $tgTxt = $tgTxt.Substring(0,3800) + "`r`n...(cortado - veja o ZIP)" } >>"%PFALA%"
@@ -2920,7 +2834,7 @@ echo Write-Host ($diagT -join " ") -ForegroundColor Yellow >>"%PFALA%"
 echo Write-Host ("Confianca: " + $conf) -ForegroundColor Magenta >>"%PFALA%"
 echo Write-Host $curto -ForegroundColor Green >>"%PFALA%"
 echo if ($modo -in @('curto','longo')) { >>"%PFALA%"
-echo     Write-Host 'Lendo o resultado do teste...' >>"%PFALA%"
+echo     Write-Host 'Preparando voz. O laudo em texto ja foi salvo.' >>"%PFALA%"
 echo     try { ^& $env:PVOZ -Texto $fala -ArquivoWav (Join-Path $pasta 'LAUDO_AUDIO.wav') } >>"%PFALA%"
 echo     catch { Write-Warning ('Falha na leitura do laudo: ' + $_.Exception.Message) } >>"%PFALA%"
 echo } >>"%PFALA%"
@@ -2929,15 +2843,20 @@ if /i not "%VOZ_MODO%"=="nao" call :PREPARAR_VOZ
 powershell -NoProfile -ExecutionPolicy Bypass -File "%PFALA%" "%LAUDO%" "%VOZ_MODO%" "%IPV6_NO_VEREDITO%" "%TEM_IPV6%" "%DUR_REAL%" "%TECNICO%" "%CLIENTE%" "%CONEXAO%" "%GW%" "%ALVO_INTERNET%" "%SERVIDOR%" "%IPV6_USADO%" "%ALVO_EXTRA%" "%ALVO_EXTRA_IPV6%" %LIMITE_ROTEADOR% %LIMITE_INTERNET% %LIMITE_SERVIDOR% %LIMITE_IPV6% %LIMITE_EXTRA% %LIMITE_EXTRA_IPV6% "%OS_ID%" "%SATURA%" "%GW_TXT%" "%GW_MAC%"
 if errorlevel 1 (
   echo [ERRO] Falha ao gerar o laudo. Os logs brutos foram preservados.
+  if defined PQE if exist "%PQE%.ativo" powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%PQE%" -Restore >nul 2>&1
+  if defined PQE if exist "%PQE%" del /q "%PQE%" >nul 2>&1
   pause
   exit /b 1
 )
 if not exist "%LAUDO%\VEREDITO.txt" (
   echo [ERRO] VEREDITO.txt nao foi gerado. Confira os registros em %LAUDO%
+  if defined PQE if exist "%PQE%.ativo" powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%PQE%" -Restore >nul 2>&1
+  if defined PQE if exist "%PQE%" del /q "%PQE%" >nul 2>&1
   pause
   exit /b 1
 )
-
+echo Laudo salvo em: "%LAUDO%\VEREDITO.txt"
+if /i "%TG_ENVIAR%"=="sim" echo Preparando envio ao Telegram...
 if /i not "%TG_ENVIAR%"=="sim" goto TELEGRAM_CONCLUIDO
 :: =========================================================
 :: ENVIO PARA O TELEGRAM (tg_send.ps1)
@@ -3012,7 +2931,7 @@ echo =========================================================================
 echo    FINALIZADO - Tecnico: %TECNICO%  -  Cliente: %CLIENTE%
 echo    Conexao: %CONEXAO%   -   TESTE DE %DUR_REAL%
 echo =========================================================================
-if defined TRIAGEM_RAPIDA echo   TRIAGEM RAPIDA - nao aprova o aparelho. Confirme em 30 min.
+if defined TRIAGEM_RAPIDA echo   TRIAGEM RAPIDA - nao aprova o aparelho. Confirme em %MINUTOS_RECOMENDADOS% min.
 if exist "%LAUDO%\VEREDITO.txt" findstr /b /c:"  RESULTADO .:" /c:"  SCORE .....:" "%LAUDO%\VEREDITO.txt"
 echo   PERDA TOTAL - MIN, MEDIA, MAX E PICOS FORA DE SAT
 echo   ALVO         PERDA    MIN      MEDIA    MAX      PICOS   CLASSIFICACAO
@@ -3049,8 +2968,9 @@ echo.
 echo  Rota salva em ROTA_tracert.txt
 echo.
 :SEM_TRACERT_TRIAGEM
+if defined PQE if exist "%PQE%.ativo" powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%PQE%" -Restore >nul 2>&1
 :: Limpar somente nomes definidos e arquivos existentes. Nunca passar "" ao DEL.
-for %%V in (PBEEP PFALA PWAIT PTG PNET PCHK PSAN PCTRL PVEL PMET PFIM speed_BAT fast_BAT PSEL PVOZ PCONEXAO) do if defined %%V (
+for %%V in (PBEEP PFALA PWAIT PTG PNET PCHK PSAN PCTRL PVEL PMET PFIM speed_BAT fast_BAT PVOZ PQE PCONEXAO) do if defined %%V (
   if exist "!%%V!" if not exist "!%%V!\" del /q "!%%V!" >nul 2>&1
 )
 for %%F in ("%LAUDO%\_sat_speed.flag" "%LAUDO%\_sat_fast.flag") do if exist "%%~fF" del /q "%%~fF" >nul 2>&1
@@ -3375,8 +3295,7 @@ if not defined IA_KEY goto IA_SEM_CHAVE
 if /i "%IA_KEY%"=="x" goto IA_SEM_CHAVE
 
 :: monta um resumo curto do teste pra dar contexto a IA
-set "CTX=DADOS DO TESTE (unica fonte de numeros). O.S.: %OS_ID%. Tecnico: %TECNICO%. Cliente: %CLIENTE%. Conexao informada pelo tecnico: %CONEXAO%. Gateway: %GW%. Speedtest habilitado durante a coleta (S/N): %SATURA%. [SAT] marca teste ativo e NAO descarta falha sob carga. Ping geral usa amostras fora de [SAT] e perda geral inclui [SAT]. Quando faltarem dados, informe a limitacao. Travamento relatado pelo tecnico exige investigacao; nao confirme nem exclua defeito na ONU com ping apenas. NAO MEDIDO NESTE TESTE: quantidade de dispositivos conectados, potencia optica, canal Wi-Fi, velocidade contratada, consumo de banda. As medidas vem de ping (ICMP) e sao indicativas, nao equivalem ao trafego real. A variacao de ping e a media das diferencas absolutas entre RTTs ICMP consecutivos. Medicoes por destino a seguir:"
-if exist "%LAUDO%\OBSERVACAO_LIVE.txt" for /f "usebackq delims=" %%L in ("%LAUDO%\OBSERVACAO_LIVE.txt") do set "CTX=!CTX! Relato do tecnico sobre a live: %%L"
+set "CTX=DADOS DO TESTE (unica fonte de numeros). O.S.: %OS_ID%. Tecnico: %TECNICO%. Cliente: %CLIENTE%. Conexao informada pelo tecnico: %CONEXAO%. Gateway: %GW%. Duracao registrada: %DUR_REAL%. Teste principal: %MINUTOS_RECOMENDADOS% minutos. Respeite o resultado preliminar de coletas mais curtas. Speedtest habilitado durante a coleta (S/N): %SATURA%. [SAT] marca teste ativo e NAO descarta falha sob carga. Ping geral usa amostras fora de [SAT] e perda geral inclui [SAT]. Quando faltarem dados, informe a limitacao. Nao deduza travamentos ou qualidade de reproducao de video pelo ping. Nao confirme nem exclua defeito na ONU com ping apenas. NAO MEDIDO NESTE TESTE: quantidade de dispositivos conectados, potencia optica, canal Wi-Fi, velocidade contratada, consumo de banda. As medidas vem de ping (ICMP) e sao indicativas, nao equivalem ao trafego real. A variacao de ping e a media das diferencas absolutas entre RTTs ICMP consecutivos. Medicoes por destino a seguir:"
 set "CTX=!CTX! Perfil global de perda. A escala do laudo considera 2,5 por cento de perda ICMP RUIM para qualquer aparelho. Use a classificacao por destino para avaliar o teste. Para atribuir a perda ao aparelho, solicite comparacao por cabo/Wi-Fi e entre destinos."
 if exist "%LAUDO%\PERDA_PACOTES.csv" (
   for /f "usebackq skip=1 tokens=1,2,3,4,6,7,9,10,11 delims=;" %%a in ("%LAUDO%\PERDA_PACOTES.csv") do (
@@ -5021,10 +4940,59 @@ goto :eof
 :PREPARAR_VOZ
 if defined PVOZ if exist "%PVOZ%" goto :eof
 set "PVOZ=%TEMP%\lr_voz_%STAMP%_%RANDOM%_%RANDOM%.ps1"
-echo param([Parameter(Mandatory=$true)][string]$Texto,[string]$ArquivoWav,[switch]$Teste) >>"%PVOZ%"
+echo param([string]$Texto,[string]$ArquivoWav,[switch]$Teste,[switch]$Worker) >>"%PVOZ%"
 echo $ErrorActionPreference = 'Stop' >>"%PVOZ%"
-echo $temporario = -not $ArquivoWav >>"%PVOZ%"
-echo $wav = if ($temporario) { Join-Path $env:TEMP ('lr_voz_'+[guid]::NewGuid().ToString('N')+'.wav') } else { $ArquivoWav } >>"%PVOZ%"
+echo if (-not $Worker) { >>"%PVOZ%"
+echo     $p=$null >>"%PVOZ%"
+echo     $ok=$false >>"%PVOZ%"
+echo     $stage=$null >>"%PVOZ%"
+echo     try { >>"%PVOZ%"
+echo         $dir=if ($Teste) { $env:TEMP } else { Join-Path ([IO.Path]::GetDirectoryName($ArquivoWav)) '_controle' } >>"%PVOZ%"
+echo         [void][IO.Directory]::CreateDirectory($dir) >>"%PVOZ%"
+echo         $stage=Join-Path $dir ('voz_'+[guid]::NewGuid().ToString('N')+'.wav') >>"%PVOZ%"
+echo         $cfg=New-Object Diagnostics.ProcessStartInfo >>"%PVOZ%"
+echo         $cfg.FileName=Join-Path $PSHOME 'powershell.exe' >>"%PVOZ%"
+echo         $cfg.UseShellExecute=$false >>"%PVOZ%"
+echo         $cfg.CreateNoWindow=$true >>"%PVOZ%"
+echo         $cfg.WindowStyle='Hidden' >>"%PVOZ%"
+echo         $cfg.Arguments='-NoProfile -NonInteractive -ExecutionPolicy Bypass -File '+[char]34+$PSCommandPath+[char]34+' -Worker' >>"%PVOZ%"
+echo         if ($Teste) { $cfg.Arguments+=' -Teste' } >>"%PVOZ%"
+echo         $cfg.EnvironmentVariables['LR_AUDIO_TEXT']=$Texto >>"%PVOZ%"
+echo         $cfg.EnvironmentVariables['LR_AUDIO_TMP']=$stage >>"%PVOZ%"
+echo         $cfg.EnvironmentVariables['LR_AUDIO_OUT']=[string]$ArquivoWav >>"%PVOZ%"
+echo         $p=[Diagnostics.Process]::Start($cfg) >>"%PVOZ%"
+echo         $clock=[Diagnostics.Stopwatch]::StartNew() >>"%PVOZ%"
+echo         $limit=if ($Teste) { 12000 } else { 8000 } >>"%PVOZ%"
+echo         while ($clock.ElapsedMilliseconds -lt $limit) { >>"%PVOZ%"
+echo             if (-not $Teste -and [IO.File]::Exists($ArquivoWav)) { $ok=$true; break } >>"%PVOZ%"
+echo             if ($p.WaitForExit(80)) { >>"%PVOZ%"
+echo                 $ok=if ($Teste) { $p.ExitCode -eq 0 } else { [IO.File]::Exists($ArquivoWav) } >>"%PVOZ%"
+echo                 break >>"%PVOZ%"
+echo             } >>"%PVOZ%"
+echo         } >>"%PVOZ%"
+echo         if (-not $ok -and -not $p.HasExited) { >>"%PVOZ%"
+echo             $p.Kill() >>"%PVOZ%"
+echo             [void]$p.WaitForExit(500) >>"%PVOZ%"
+echo             Write-Warning 'Tempo esgotado ao preparar a voz. Continuando sem audio.' >>"%PVOZ%"
+echo         } elseif (-not $ok) { >>"%PVOZ%"
+echo             Write-Warning 'Voz indisponivel. Continuando sem audio.' >>"%PVOZ%"
+echo         } elseif (-not $Teste) { >>"%PVOZ%"
+echo             Write-Host ('Audio salvo: '+$ArquivoWav) >>"%PVOZ%"
+echo             Write-Host 'Reproducao em segundo plano. Continuando o laudo...' >>"%PVOZ%"
+echo         } >>"%PVOZ%"
+echo     } catch { >>"%PVOZ%"
+echo         Write-Warning ('Voz indisponivel. Continuando. '+$_.Exception.Message) >>"%PVOZ%"
+echo     } finally { >>"%PVOZ%"
+echo         if ($p) { $p.Dispose() } >>"%PVOZ%"
+echo         if ($stage -and -not $ok) { Remove-Item -LiteralPath $stage -ErrorAction SilentlyContinue } >>"%PVOZ%"
+echo     } >>"%PVOZ%"
+echo     if ($Teste -and -not $ok) { exit 1 } >>"%PVOZ%"
+echo     return >>"%PVOZ%"
+echo } >>"%PVOZ%"
+echo $Texto=$env:LR_AUDIO_TEXT >>"%PVOZ%"
+echo $ArquivoWav=$env:LR_AUDIO_OUT >>"%PVOZ%"
+echo $temporario=[bool]$Teste >>"%PVOZ%"
+echo $wav = $env:LR_AUDIO_TMP >>"%PVOZ%"
 echo function Save-WindowsVoice([string]$text,[string]$path) { >>"%PVOZ%"
 echo     Add-Type -AssemblyName System.Runtime.WindowsRuntime >>"%PVOZ%"
 echo     $synthType = [Windows.Media.SpeechSynthesis.SpeechSynthesizer,Windows.Media.SpeechSynthesis,ContentType=WindowsRuntime] >>"%PVOZ%"
@@ -5073,22 +5041,32 @@ echo         $erroWindows = $_.Exception.GetBaseException().Message >>"%PVOZ%"
 echo         try { $nome = Save-ClassicVoice $Texto $wav } >>"%PVOZ%"
 echo         catch { throw ('Voz do Windows: {0}. Voz classica: {1}' -f $erroWindows,$_.Exception.GetBaseException().Message) } >>"%PVOZ%"
 echo     } >>"%PVOZ%"
+echo     if ((Get-Item -LiteralPath $wav).Length -le 44) { throw 'WAV incompleto.' } >>"%PVOZ%"
+echo     if (-not $temporario) { >>"%PVOZ%"
+echo         [IO.File]::Move($wav,$ArquivoWav) >>"%PVOZ%"
+echo         $wav=$ArquivoWav >>"%PVOZ%"
+echo     } >>"%PVOZ%"
 echo     $gerado = $true >>"%PVOZ%"
-echo     if (-not $temporario) { Write-Host ('Audio salvo: '+$wav) } >>"%PVOZ%"
-echo     Write-Host ('Voz: '+$nome) >>"%PVOZ%"
+echo     if ($Teste) { Write-Host ('Voz: '+$nome) } >>"%PVOZ%"
+echo     $maxPlaybackMs=if ($Teste) { 8000 } else { 180000 } >>"%PVOZ%"
 echo     $player = New-Object System.Media.SoundPlayer -ArgumentList $wav >>"%PVOZ%"
 echo     try { >>"%PVOZ%"
-echo         $player.Load() >>"%PVOZ%"
-echo         $player.PlaySync() >>"%PVOZ%"
+echo         $player.LoadTimeout=3000 >>"%PVOZ%"
+echo         $playAction = [System.Delegate]::CreateDelegate([Action],$player,'PlaySync') >>"%PVOZ%"
+echo         $playing = [System.Threading.Tasks.Task]::Run($playAction) >>"%PVOZ%"
+echo         if (-not $playing.Wait($maxPlaybackMs)) { throw 'Tempo de reproducao esgotado.' } >>"%PVOZ%"
 echo         $reproduziu = $true >>"%PVOZ%"
 echo     } finally { $player.Dispose() } >>"%PVOZ%"
 echo } catch { >>"%PVOZ%"
-echo     Write-Warning ('Falha na leitura: '+$_.Exception.GetBaseException().Message) >>"%PVOZ%"
-echo     if ($gerado -and -not $temporario) { Write-Warning 'O arquivo LAUDO_AUDIO.wav pode ser reproduzido depois.' } >>"%PVOZ%"
+echo     if (-not $Teste) { >>"%PVOZ%"
+echo         $status=Join-Path ([IO.Path]::GetDirectoryName($env:LR_AUDIO_TMP)) 'falha_voz.txt' >>"%PVOZ%"
+echo         [IO.File]::WriteAllText($status,('Falha de voz: '+$_.Exception.GetBaseException().Message)) >>"%PVOZ%"
+echo     } >>"%PVOZ%"
+echo     $reproduziu=$false >>"%PVOZ%"
 echo } finally { >>"%PVOZ%"
 echo     if ($temporario -or -not $gerado) { Remove-Item -LiteralPath $wav -ErrorAction SilentlyContinue } >>"%PVOZ%"
 echo } >>"%PVOZ%"
-echo if ($Teste -and -not $reproduziu) { exit 1 } >>"%PVOZ%"
+echo if (-not $reproduziu) { exit 1 } >>"%PVOZ%"
 goto :eof
 
 :ESCOLHER_CONEXAO_TESTE
