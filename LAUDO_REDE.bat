@@ -23,7 +23,7 @@ set "AQUI=%~dp0"
 ::   Troque so este numero. Tudo abaixo se ajusta sozinho:
 ::   titulo, cabecalhos, telas e a checagem do GitHub.
 :: +=======================================================+
-set "VER=1098"
+set "VER=1100"
 title LAUDO DE REDE v%VER% - por Ronald
 set "VERSAO_LOCAL=%VER%"
 set "RAW_BASE=https://raw.githubusercontent.com/baratavaat-wq/Ronald/main/"
@@ -605,7 +605,7 @@ if defined ALVO_EXTRA_IPV6 (set "TXT_EXTRA6=%ALVO_EXTRA_IPV6%") else (set "TXT_E
 ::   O tipo e a banda usados no laudo vem do menu manual.
 :: =========================================================
 set "PNET=%TEMP%\rede_info.ps1"
-set "PIA=%TEMP%\ia_ask.ps1"
+set "PIA=%TEMP%\ia_ask_%STAMP%_%RANDOM%_%RANDOM%.ps1"
 :: --- gera o script da IA (assistente) uma vez ---
 del "%PIA%" >nul 2>&1
 echo param([string]$key,[string]$saida) >>"%PIA%"
@@ -627,12 +627,47 @@ echo.>>"%PIA%"
 echo function Gravar-Log($txt) { try { $ts=(Get-Date).ToString('yyyy-MM-dd HH:mm:ss'); Add-Content -Path $LOG -Value "$ts  $txt" -Encoding UTF8 } catch {} } >>"%PIA%"
 echo.>>"%PIA%"
 echo try { >>"%PIA%"
-echo   # le contexto (dados do teste) + pergunta do arquivo >>"%PIA%"
-echo   $raw = Get-Content -Path "$env:TEMP\ia_ctx.txt" -Raw -Encoding UTF8 >>"%PIA%"
-echo   $partes = $raw -split '###PERGUNTA###' >>"%PIA%"
-echo   $ctx = $partes[0].Trim() >>"%PIA%"
-echo   $perg = '' >>"%PIA%"
-echo   if ($partes.Count -gt 1) { $perg = $partes[1].Trim() } >>"%PIA%"
+echo   $perg=[string]$env:PERG >>"%PIA%"
+echo   $root=$env:LAUDO >>"%PIA%"
+echo   $report=Join-Path $root 'VEREDITO.txt' >>"%PIA%"
+echo   $head=@() >>"%PIA%"
+echo   try { $head=@(Get-Content -LiteralPath $report -Encoding UTF8 -TotalCount 16 -ErrorAction Stop) } catch {} >>"%PIA%"
+echo   $result=@($head ^| Where-Object { $_ -match '^^\s*RESULTADO \.:\s+\S' }) >>"%PIA%"
+echo   $score=@($head ^| Where-Object { $_ -match '^^\s*SCORE \.{5}:\s+\S' }) >>"%PIA%"
+echo   if ($result.Count -eq 1 -and $score.Count -eq 1) { >>"%PIA%"
+echo       $official='VEREDITO OFICIAL DO TESTE: ' + $result[0].Trim() + ' / ' + $score[0].Trim() + '. ' >>"%PIA%"
+echo   } else { >>"%PIA%"
+echo       $official='VEREDITO OFICIAL INDISPONIVEL. Nao atribua resultado geral nem nota. ' >>"%PIA%"
+echo       Write-Warning 'Nao foi possivel ler o resultado e a nota. A IA recebera apenas os dados disponiveis.' >>"%PIA%"
+echo   } >>"%PIA%"
+echo   $table='A escala de perda se aplica a cada alvo separadamente. ' >>"%PIA%"
+echo   try { >>"%PIA%"
+echo       $scale=Get-Content -LiteralPath (Join-Path $root 'PERFIL_PERDA.txt') -Encoding UTF8 -ErrorAction Stop ^| Where-Object { $_ -like 'Perda ICMP:*' } ^| Select-Object -First 1 >>"%PIA%"
+echo       if ($scale) { $table+=$scale+' ' } >>"%PIA%"
+echo   } catch {} >>"%PIA%"
+echo function Format-Short($v,[switch]$Loss) { >>"%PIA%"
+echo     if ($null -eq $v -or [string]$v -eq '-') { return '-' } >>"%PIA%"
+echo     $value=[double]$v >>"%PIA%"
+echo     if ($value -lt 0) { return '-' } >>"%PIA%"
+echo     $br=[Globalization.CultureInfo]::GetCultureInfo('pt-BR') >>"%PIA%"
+echo     $short=$value.ToString('0.##',$br) >>"%PIA%"
+echo     if ($value -gt 0 -and $value -lt 0.01) { return '^<0,01' } >>"%PIA%"
+echo     if ($Loss) { >>"%PIA%"
+echo         foreach ($limit in 0.5,1.0,2.5,5.0,10.0) { >>"%PIA%"
+echo             if ($value -gt $limit -and $short -eq $limit.ToString('0.##',$br)) { return ('^>'+$short) } >>"%PIA%"
+echo         } >>"%PIA%"
+echo         if ($value -lt 100 -and $short -eq '100') { return '^<100' } >>"%PIA%"
+echo     } >>"%PIA%"
+echo     return $short >>"%PIA%"
+echo } >>"%PIA%"
+echo   $ctx=$official+$table+[string]$env:CTX >>"%PIA%"
+echo   $ctx=[regex]::Replace($ctx,'(?^<=perdidos, )\d+\.\d+(?= por cento)',{param($m) Format-Short $m.Value -Loss}) >>"%PIA%"
+echo   $ctx=[regex]::Replace($ctx,'(?^<=media )\d+\.\d+(?= ms)',{param($m) Format-Short $m.Value}) >>"%PIA%"
+
+
+
+
+
 echo   # respeita limite de caracteres do contexto >>"%PIA%"
 echo   if ($ctx.Length -gt $LIMITE_CHARS) { $ctx = $ctx.Substring(0,$LIMITE_CHARS) } >>"%PIA%"
 echo.>>"%PIA%"
@@ -641,6 +676,8 @@ echo   $kb = '' >>"%PIA%"
 echo   $kbPaths = @((Join-Path $env:ProgramData 'LaudoRede\base_conhecimento.txt'),(Join-Path $env:APPDATA 'LaudoRede\base_conhecimento.txt'),(Join-Path $env:TEMP 'LaudoRede\base_conhecimento.txt')) >>"%PIA%"
 echo   foreach ($kp in $kbPaths) { if (Test-Path $kp) { $kb = Get-Content -Path $kp -Raw -Encoding UTF8; break } } >>"%PIA%"
 echo   if ($kb) { $sys = $sys + "`n`nBASE DE CONHECIMENTO:`n" + $kb } >>"%PIA%"
+echo   $sys += ' Para o teste em analise, preserve o RESULTADO e o SCORE oficiais, inclusive quando preliminares ou sem nota. Nunca recalcule a nota. Use a escala ICMP de cada destino, sem inventar percentual global nem somar destinos. Ausencia de amostra nao e perda zero. A classificacao tambem pode piorar por rajadas ou latencia.' >>"%PIA%"
+echo   $sys += ' Mostre perdas e tempos em milissegundos com virgula e no maximo duas casas decimais. Respeite a classificacao calculada antes do arredondamento.' >>"%PIA%"
 echo   $userMsg = "Dados do teste: $ctx`n`nPergunta: $perg" >>"%PIA%"
 echo.>>"%PIA%"
 echo   $body = @{ model = $API_MODEL; messages = @( @{ role='system'; content=$sys }, @{ role='user'; content=$userMsg } ); stream = $false } ^| ConvertTo-Json -Depth 6 >>"%PIA%"
@@ -1528,7 +1565,7 @@ echo     } catch { return ('  '+$target+': aguardando log') } >>"%PWAIT%"
 echo     if (-not $sent) { return ('  '+$target+': sem amostras. Erros locais: '+$errors) } >>"%PWAIT%"
 echo     $pct=100.0*$lost/$sent >>"%PWAIT%"
 echo     $phase=if ($sat) { [string]$satLost+'/'+$sat } else { 'n/d' } >>"%PWAIT%"
-echo     return ('  {0}: perda {1}/{2} ({3:0.00}%%). Em SAT: {4}. Erros locais: {5}' -f $target,$lost,$sent,$pct,$phase,$errors) >>"%PWAIT%"
+echo     return ('  {0}: perda {1}/{2} ({3}%%). Em SAT: {4}. Erros locais: {5}' -f $target,$lost,$sent,($pct.ToString('0.##',[Globalization.CultureInfo]::GetCultureInfo('pt-BR'))),$phase,$errors) >>"%PWAIT%"
 echo } >>"%PWAIT%"
 echo $quick=($env:TRIAGEM_RAPIDA -eq 'S') >>"%PWAIT%"
 echo $nextView=[datetime]::MinValue >>"%PWAIT%"
@@ -2085,7 +2122,26 @@ echo         default {$value=$value/1000000} >>"%PMET%"
 echo     } >>"%PMET%"
 echo     return [math]::Round($value,3) >>"%PMET%"
 echo } >>"%PMET%"
-echo function Display($v,[string]$unit){if($null -eq $v){'nao medido'}else{([double]$v).ToString('0.###',$ci)+' '+$unit}} >>"%PMET%"
+echo function Format-Short($v,[switch]$Loss) { >>"%PMET%"
+echo     if ($null -eq $v -or [string]$v -eq '-') { return '-' } >>"%PMET%"
+echo     $value=[double]$v >>"%PMET%"
+echo     if ($value -lt 0) { return '-' } >>"%PMET%"
+echo     $br=[Globalization.CultureInfo]::GetCultureInfo('pt-BR') >>"%PMET%"
+echo     $short=$value.ToString('0.##',$br) >>"%PMET%"
+echo     if ($value -gt 0 -and $value -lt 0.01) { return '^<0,01' } >>"%PMET%"
+echo     if ($Loss) { >>"%PMET%"
+echo         foreach ($limit in 0.5,1.0,2.5,5.0,10.0) { >>"%PMET%"
+echo             if ($value -gt $limit -and $short -eq $limit.ToString('0.##',$br)) { return ('^>'+$short) } >>"%PMET%"
+echo         } >>"%PMET%"
+echo         if ($value -lt 100 -and $short -eq '100') { return '^<100' } >>"%PMET%"
+echo     } >>"%PMET%"
+echo     return $short >>"%PMET%"
+echo } >>"%PMET%"
+echo function Display($v,[string]$unit){ >>"%PMET%"
+echo     if($null -eq $v){return 'nao medido'} >>"%PMET%"
+echo     if($unit -eq '%%'){return ((Format-Short $v -Loss)+'%%')} >>"%PMET%"
+echo     return ((Format-Short $v)+' '+$unit) >>"%PMET%"
+echo } >>"%PMET%"
 echo $rows=New-Object Collections.ArrayList >>"%PMET%"
 echo $summary=New-Object Collections.ArrayList >>"%PMET%"
 echo [void]$summary.Add('VELOCIDADE - RESULTADOS GRAVADOS') >>"%PMET%"
@@ -2175,6 +2231,21 @@ set "PFALA=%TEMP%\falar_status_%STAMP%_%RANDOM%.ps1"
 del "%PFALA%" >nul 2>&1
 echo param($pasta, $modo, $ipv6Conta, $temIpv6, $mins, $tec, $cli, $conx, $aRot, $aInt, $aSrv, $aIp6, $aExt, $aExt6, $lRot, $lInt, $lSrv, $lIp6, $lExt, $lExt6, $os, $satur, $gwTxt, $macRot) >>"%PFALA%"
 echo $ci = [System.Globalization.CultureInfo]::InvariantCulture >>"%PFALA%"
+echo function Format-Short($v,[switch]$Loss) { >>"%PFALA%"
+echo     if ($null -eq $v -or [string]$v -eq '-') { return '-' } >>"%PFALA%"
+echo     $value=[double]$v >>"%PFALA%"
+echo     if ($value -lt 0) { return '-' } >>"%PFALA%"
+echo     $br=[Globalization.CultureInfo]::GetCultureInfo('pt-BR') >>"%PFALA%"
+echo     $short=$value.ToString('0.##',$br) >>"%PFALA%"
+echo     if ($value -gt 0 -and $value -lt 0.01) { return '^<0,01' } >>"%PFALA%"
+echo     if ($Loss) { >>"%PFALA%"
+echo         foreach ($limit in 0.5,1.0,2.5,5.0,10.0) { >>"%PFALA%"
+echo             if ($value -gt $limit -and $short -eq $limit.ToString('0.##',$br)) { return ('^>'+$short) } >>"%PFALA%"
+echo         } >>"%PFALA%"
+echo         if ($value -lt 100 -and $short -eq '100') { return '^<100' } >>"%PFALA%"
+echo     } >>"%PFALA%"
+echo     return $short >>"%PFALA%"
+echo } >>"%PFALA%"
 echo $ESC = @("EXCELENTE","BOM","ACEITAVEL","RUIM","REPROVADO","PROBLEMA DETECTADO","PROBLEMA GRAVE") >>"%PFALA%"
 echo function NotaMed($v) { if ($v -lt 0) { return -1 }; if ($v -le 50) { return 0 }; if ($v -le 100) { return 1 }; if ($v -le 150) { return 2 }; if ($v -le 200) { return 3 }; return 4 } >>"%PFALA%"
 echo function NotaMax($v) { if ($v -lt 0) { return -1 }; if ($v -le 150) { return 0 }; if ($v -le 300) { return 1 }; if ($v -le 600) { return 2 }; if ($v -le 1000) { return 3 }; return 4 } >>"%PFALA%"
@@ -2303,7 +2374,7 @@ echo $alt = $fora.Alternadas >>"%PFALA%"
 echo $pct = 0 >>"%PFALA%"
 echo if ($envT -gt 0) { >>"%PFALA%"
 echo     $pct = 100.0 * $toT / $envT >>"%PFALA%"
-echo     $pesoA[$i] = (100.0 / $envT).ToString('0.######',$ci) >>"%PFALA%"
+echo     $pesoA[$i] = Format-Short (100.0 / $envT) >>"%PFALA%"
 echo } >>"%PFALA%"
 echo if ($fora.R -gt 0) { >>"%PFALA%"
 echo     $st = $fora.Lat ^| Measure-Object -Minimum -Maximum -Average >>"%PFALA%"
@@ -2341,14 +2412,14 @@ echo     return ([double]$value).ToString('0.###',$ci) >>"%PFALA%"
 echo } >>"%PFALA%"
 echo function Format-Loss($period) { >>"%PFALA%"
 echo     if (-not $period.N) { return '-' } >>"%PFALA%"
-echo     return (100.0*$period.P/$period.N).ToString('0.######',$ci) >>"%PFALA%"
+echo     return Format-Short (100.0*$period.P/$period.N) -Loss >>"%PFALA%"
 echo } >>"%PFALA%"
 echo function Format-Period($period) { >>"%PFALA%"
 echo     if (-not $period.N) { return 'sem amostras validas' } >>"%PFALA%"
 echo     $label = '{0}/{1} sem resposta ({2}%%)' -f $period.P,$period.N,(Format-Loss $period) >>"%PFALA%"
 echo     if ($period.R) { >>"%PFALA%"
 echo         $stats = $period.Lat ^| Measure-Object -Average -Maximum >>"%PFALA%"
-echo         $label += ', RTT medio/maximo {0}/{1} ms' -f (Format-Metric $stats.Average),$stats.Maximum >>"%PFALA%"
+echo         $label += ', RTT medio/maximo {0}/{1} ms' -f (Format-Short $stats.Average),$stats.Maximum >>"%PFALA%"
 echo     } >>"%PFALA%"
 echo     return $label >>"%PFALA%"
 echo } >>"%PFALA%"
@@ -2380,6 +2451,7 @@ echo     for ($p = 0; $p -le 1; $p = $p + 1) { >>"%PFALA%"
 echo         $am = $amCarga[$p] >>"%PFALA%"
 echo         $rotulo = 'FORA DE SAT'; if ($p -eq 1) { $rotulo = 'SOB CARGA [SAT]' } >>"%PFALA%"
 echo         $minCarga = '-'; $medCarga = '-'; $maxCarga = '-'; $perCarga = '-' >>"%PFALA%"
+echo         $mediaTexto = '-' >>"%PFALA%"
 echo         $p95Carga = '-' >>"%PFALA%"
 echo         $classeCarga = if ($am.Envio -gt 0) { 'ERRO DE ENVIO' } elseif ($am.Dns -gt 0) { 'ERRO DE RESOLUCAO' } else { 'SEM DADOS' } >>"%PFALA%"
 echo if($am.N -gt 0){$perCargaRaw=100.0*$am.P/$am.N;$perCarga=$perCargaRaw.ToString('0.######',$ci);$classeCarga=$ESC[(NotaPer $perCargaRaw)]} >>"%PFALA%"
@@ -2387,6 +2459,7 @@ echo         if ($am.R -gt 0) { >>"%PFALA%"
 echo             $statsCarga = $am.Lat ^| Measure-Object -Minimum -Maximum -Average >>"%PFALA%"
 echo             $minCarga = [string]$statsCarga.Minimum >>"%PFALA%"
 echo             $medCarga = Format-Metric $statsCarga.Average >>"%PFALA%"
+echo             $mediaTexto = Format-Short $statsCarga.Average >>"%PFALA%"
 echo             $maxCarga = [string]$statsCarga.Maximum >>"%PFALA%"
 echo             if ($am.R -ge 20) { >>"%PFALA%"
 echo                 $ordered = @($am.Lat ^| Sort-Object) >>"%PFALA%"
@@ -2394,7 +2467,7 @@ echo                 $p95Index = [int][math]::Ceiling(0.95*$ordered.Count) - 1 >
 echo                 $p95Carga = [string]$ordered[$p95Index] >>"%PFALA%"
 echo             } >>"%PFALA%"
 echo         } >>"%PFALA%"
-echo         $carga += ('  {0}: enviados {1}; respondidos {2}; perdidos {3}; perda {4}%%; RTT min/medio/max {5}/{6}/{7} ms; maior rajada {8}.' -f $rotulo,$am.N,$am.R,$am.P,$perCarga,$minCarga,$medCarga,$maxCarga,$am.Raj) >>"%PFALA%"
+echo         $carga += ('  {0}: enviados {1}; respondidos {2}; perdidos {3}; perda {4}%%; RTT min/medio/max {5}/{6}/{7} ms; maior rajada {8}.' -f $rotulo,$am.N,$am.R,$am.P,(Format-Loss $am),$minCarga,$mediaTexto,$maxCarga,$am.Raj) >>"%PFALA%"
 echo         if ($am.N -eq 0) { $carga += '  SEM AMOSTRAS neste periodo; nao permite aprovar nem reprovar.' } >>"%PFALA%"
 echo         if ($am.Envio -gt 0 -or $am.Dns -gt 0) { >>"%PFALA%"
 echo             $carga += ('  Erros fora da contagem ICMP: envio {0}, resolucao {1}.' -f $am.Envio,$am.Dns) >>"%PFALA%"
@@ -2402,7 +2475,7 @@ echo         } >>"%PFALA%"
 echo         if ($p95Carga -ne '-') { $carga += '  RTT P95: ' + $p95Carga + ' ms.' } >>"%PFALA%"
 echo         $variation = '-' >>"%PFALA%"
 echo         if ($am.ParesRtt) { $variation = Format-Metric ($am.Variacao / $am.ParesRtt) } >>"%PFALA%"
-echo         $carga += '  Variacao media de RTT: {0} ms em {1} pares consecutivos.' -f $variation,$am.ParesRtt >>"%PFALA%"
+echo         $carga += '  Variacao media de RTT: {0} ms em {1} pares consecutivos.' -f (Format-Short $variation),$am.ParesRtt >>"%PFALA%"
 echo         if ($am.BelowMs) { $carga += '  Respostas abaixo de 1 ms: ' + $am.BelowMs + '. Calculos usam 1 ms como limite superior para essas respostas.' } >>"%PFALA%"
 echo         $csvCarga += (@($nomes[$k],$rotulo,$am.N,$am.R,$am.P,$perCarga,$minCarga,$medCarga,$maxCarga,$am.Raj,$p95Carga,$am.Envio,$am.Dns,$variation,$am.ParesRtt,$am.BelowMs) -join ';') >>"%PFALA%"
 echo         $carga += "  Classificacao da perda ICMP: " + $classeCarga + " / perfil " + $perfilNome >>"%PFALA%"
@@ -2410,7 +2483,7 @@ echo     } >>"%PFALA%"
 echo     if ($amCarga[0].R -ge 20 -and $amCarga[1].R -ge 20) { >>"%PFALA%"
 echo         $medFora = ($amCarga[0].Lat ^| Measure-Object -Average).Average >>"%PFALA%"
 echo         $medDentro = ($amCarga[1].Lat ^| Measure-Object -Average).Average >>"%PFALA%"
-echo         $deltaCarga = ($medDentro - $medFora).ToString('0.###',$ci) >>"%PFALA%"
+echo         $deltaCarga = ($medDentro - $medFora).ToString('0.##',[Globalization.CultureInfo]::GetCultureInfo('pt-BR')) >>"%PFALA%"
 echo         $carga += '  Diferenca de RTT medio em SAT menos fora de SAT: ' + $deltaCarga + ' ms.' >>"%PFALA%"
 echo     } elseif ($amCarga[1].N -gt 0) { >>"%PFALA%"
 echo         $carga += '  Amostra curta para comparar o RTT: minimo de 20 respostas em cada periodo.' >>"%PFALA%"
@@ -2466,18 +2539,23 @@ echo $detalhe = '' >>"%PFALA%"
 echo $pioresc = 0 >>"%PFALA%"
 echo $worstTarget = '' >>"%PFALA%"
 echo $linhasCsv = @("alvo;enviados;perdidos;perda_percentual;ping_min;ping_medio;ping_max;picos;classificacao;erros_envio;erros_resolucao;maior_rajada_fora_sat;enviados_fora_sat;perdidos_fora_sat;enviados_sat;perdidos_sat;mediana_fora_sat_ms;variacao_media_rtt_fora_sat_ms;pares_rtt_fora_sat;respostas_menor_1ms_fora_sat") >>"%PFALA%"
+echo $tableRows=@() >>"%PFALA%"
+echo $layout='  {0,-12} {1,7} {2,7} {3,8} {4,7} {5,6}   {6}' >>"%PFALA%"
+echo $tableRows+=($layout -f 'ALVO','PERDA','MIN','MEDIA','MAX','PICOS','CLASSIFICACAO') >>"%PFALA%"
+echo $tableRows+=('  '+('-'*70)) >>"%PFALA%"
 echo for ($i = 0; $i -lt 6; $i = $i + 1) { >>"%PFALA%"
 echo if ($i -ge 4 -and $ends[$i] -eq '-' -and $envTA[$i] -eq 0 -and $dnsA[$i] -eq 0 -and $envioA[$i] -eq 0) { continue } >>"%PFALA%"
 echo $envLimpo = $envA[$i]; $to = $toTA[$i]; $env = $envTA[$i]; $resp = $respA[$i]; $hi = $hiA[$i]; $rajG = $rajGA[$i]; $rajMax = $rajMaxA[$i]; $alt = $altA[$i]; $pct = $pctA[$i]; $peso = $pesoA[$i] >>"%PFALA%"
-echo $pctTxt = if ($env -gt 0) { $pct.ToString("0.######",$ci) } else { "-" } >>"%PFALA%"
+echo $pctCsv = if ($env -gt 0) { $pct.ToString("0.######",$ci) } else { "-" } >>"%PFALA%"
+echo $pctTxt = if ($env -gt 0) { Format-Short $pct -Loss } else { '-' } >>"%PFALA%"
 echo $pmin = "-"; $pmed = "-"; $pmax = "-"; $jit = "-" >>"%PFALA%"
 echo $outside = $periodosAlvo[$i][0] >>"%PFALA%"
 echo $loaded = $periodosAlvo[$i][1] >>"%PFALA%"
 echo $pmin = Format-Metric $pminA[$i] >>"%PFALA%"
-echo $pmed = Format-Metric $pmedA[$i] >>"%PFALA%"
+echo $pmed = Format-Short $pmedA[$i] >>"%PFALA%"
 echo $pmax = Format-Metric $pmaxA[$i] >>"%PFALA%"
-echo $jit = Format-Metric $jitA[$i] >>"%PFALA%"
-echo $medianText = Format-Metric $pmedianA[$i] >>"%PFALA%"
+echo $jit = Format-Short $jitA[$i] >>"%PFALA%"
+echo $medianText = Format-Short $pmedianA[$i] >>"%PFALA%"
 echo $obs = "" >>"%PFALA%"
 echo $classe = $clsA[$i] >>"%PFALA%"
 echo $notaTxt = "" >>"%PFALA%"
@@ -2587,7 +2665,10 @@ echo } >>"%PFALA%"
 echo if ($notaTxt) { $rel += '   NOTAS ..............: ' + $notaTxt } >>"%PFALA%"
 echo $rel += "   CLASSIFICACAO ......: " + $classe + $puxou >>"%PFALA%"
 echo $rel += "   Analise ............: " + $ana >>"%PFALA%"
-echo $linhasCsv += ($nomes[$i] + ";" + $env + ";" + $to + ";" + $pctTxt + ";" + $pmin + ";" + $pmed + ";" + $pmax + ";" + $hi + ";" + $classe + ";" + $envioA[$i] + ";" + $dnsA[$i] + ";" + $rajMax + ";" + $outside.N + ";" + $outside.P + ";" + $loaded.N + ";" + $loaded.P + ";" + $medianText + ";" + $jit + ";" + $outside.ParesRtt + ";" + $outside.BelowMs) >>"%PFALA%"
+echo $linhasCsv += ($nomes[$i] + ";" + $env + ";" + $to + ";" + $pctCsv + ";" + $pmin + ";" + (Format-Metric $pmedA[$i]) + ";" + $pmax + ";" + $hi + ";" + $classe + ";" + $envioA[$i] + ";" + $dnsA[$i] + ";" + $rajMax + ";" + $outside.N + ";" + $outside.P + ";" + $loaded.N + ";" + $loaded.P + ";" + (Format-Metric $pmedianA[$i]) + ";" + (Format-Metric $jitA[$i]) + ";" + $outside.ParesRtt + ";" + $outside.BelowMs) >>"%PFALA%"
+echo $displayLoss=if ($env) { $pctTxt+'%%' } else { '-' } >>"%PFALA%"
+echo $displayPeaks=if ($envLimpo) { $hi } else { '-' } >>"%PFALA%"
+echo $tableRows+=($layout -f $nomes[$i],$displayLoss,$pmin,$pmed,$pmax,$displayPeaks,$classe) >>"%PFALA%"
 echo $tg += $nomes[$i] + " (" + $ends[$i] + ")" >>"%PFALA%"
 echo $tg += '   perda total ' + $to + '/' + $env + ' (' + $pctTxt + '%%) - RTT fora SAT min/med/max ' + $pmin + '/' + $pmed + '/' + $pmax + ' ms' >>"%PFALA%"
 echo if ($loaded.N) { $tg += '   SAT: ' + (Format-Period $loaded) } >>"%PFALA%"
@@ -2602,6 +2683,7 @@ echo     if ($pior -gt $pioresc) { $pioresc = $pior; $worstTarget = $nomes[$i] +
 echo } >>"%PFALA%"
 echo } >>"%PFALA%"
 echo Set-Content -Path (Join-Path $pasta 'PERDA_PACOTES.csv') -Value $linhasCsv -Encoding UTF8 >>"%PFALA%"
+echo Set-Content -LiteralPath (Join-Path $pasta 'RESUMO_PING.txt') -Value $tableRows -Encoding ASCII >>"%PFALA%"
 echo $semBaseInternet = ($envA[1] -eq 0) >>"%PFALA%"
 echo $semPares = ($jitA[1] -lt 0) >>"%PFALA%"
 echo $falhasColeta = @() >>"%PFALA%"
@@ -2677,8 +2759,8 @@ echo     if ($envTA[$j] -eq 0) { >>"%PFALA%"
 echo         if ($j -lt 2) { $dg += '  ' + $nomes[$j] + ': sem amostras validas' } >>"%PFALA%"
 echo         continue >>"%PFALA%"
 echo     } >>"%PFALA%"
-echo     $lossText = $pctA[$j].ToString('0.######',$ci) >>"%PFALA%"
-echo     $dg += '  {0}: {1}/{2} sem resposta ({3}%%). Variacao RTT: {4} ms.' -f $nomes[$j],$toTA[$j],$envTA[$j],$lossText,(Format-Metric $jitA[$j]) >>"%PFALA%"
+echo     $lossText = Format-Short $pctA[$j] -Loss >>"%PFALA%"
+echo     $dg += '  {0}: {1}/{2} sem resposta ({3}%%). Variacao RTT: {4} ms.' -f $nomes[$j],$toTA[$j],$envTA[$j],$lossText,(Format-Short $jitA[$j]) >>"%PFALA%"
 echo } >>"%PFALA%"
 echo $dg += '  Picos fora de SAT nos alvos da nota: ' + $totHi >>"%PFALA%"
 echo $dg += '' >>"%PFALA%"
@@ -2933,15 +3015,15 @@ echo    Conexao: %CONEXAO%   -   TESTE DE %DUR_REAL%
 echo =========================================================================
 if defined TRIAGEM_RAPIDA echo   TRIAGEM RAPIDA - nao aprova o aparelho. Confirme em %MINUTOS_RECOMENDADOS% min.
 if exist "%LAUDO%\VEREDITO.txt" findstr /b /c:"  RESULTADO .:" /c:"  SCORE .....:" "%LAUDO%\VEREDITO.txt"
-echo   PERDA TOTAL - MIN, MEDIA, MAX E PICOS FORA DE SAT
-echo   ALVO         PERDA    MIN      MEDIA    MAX      PICOS   CLASSIFICACAO
-echo   -------------------------------------------------------------------
-if exist "%LAUDO%\PERDA_PACOTES.csv" (
-  for /f "usebackq skip=1 tokens=1-9 delims=;" %%a in ("%LAUDO%\PERDA_PACOTES.csv") do (
-    echo   %%a  %%d%%  %%e ms  %%f ms  %%g ms  %%h  %%i
-  )
+echo   PERDA TOTAL - MIN, MEDIA E MAX EM MILISSEGUNDOS E PICOS FORA DE SAT
+if exist "%LAUDO%\RESUMO_PING.txt" (
+  type "%LAUDO%\RESUMO_PING.txt"
+
+
+
+
 ) else (
-  echo   [AVISO] PERDA_PACOTES.csv nao encontrado - veja os logs de ping.
+  echo   [AVISO] Consulte as medidas no VEREDITO.txt.
 )
 echo   Toda perda registrada entra na classificacao. Rajada agrava a nota.
 echo   Compare os destinos e confirme por cabo antes de atribuir a perda ao aparelho.
@@ -2984,6 +3066,7 @@ echo.
 :: ASSISTENTE DE IA - ate 10 perguntas sobre o teste
 :: =========================================================
 call :ASSISTENTE_IA
+if defined PIA if exist "%PIA%" del /q "%PIA%" >nul 2>&1
 
 echo.
 pause
@@ -3296,7 +3379,7 @@ if /i "%IA_KEY%"=="x" goto IA_SEM_CHAVE
 
 :: monta um resumo curto do teste pra dar contexto a IA
 set "CTX=DADOS DO TESTE (unica fonte de numeros). O.S.: %OS_ID%. Tecnico: %TECNICO%. Cliente: %CLIENTE%. Conexao informada pelo tecnico: %CONEXAO%. Gateway: %GW%. Duracao registrada: %DUR_REAL%. Teste principal: %MINUTOS_RECOMENDADOS% minutos. Respeite o resultado preliminar de coletas mais curtas. Speedtest habilitado durante a coleta (S/N): %SATURA%. [SAT] marca teste ativo e NAO descarta falha sob carga. Ping geral usa amostras fora de [SAT] e perda geral inclui [SAT]. Quando faltarem dados, informe a limitacao. Nao deduza travamentos ou qualidade de reproducao de video pelo ping. Nao confirme nem exclua defeito na ONU com ping apenas. NAO MEDIDO NESTE TESTE: quantidade de dispositivos conectados, potencia optica, canal Wi-Fi, velocidade contratada, consumo de banda. As medidas vem de ping (ICMP) e sao indicativas, nao equivalem ao trafego real. A variacao de ping e a media das diferencas absolutas entre RTTs ICMP consecutivos. Medicoes por destino a seguir:"
-set "CTX=!CTX! Perfil global de perda. A escala do laudo considera 2,5 por cento de perda ICMP RUIM para qualquer aparelho. Use a classificacao por destino para avaliar o teste. Para atribuir a perda ao aparelho, solicite comparacao por cabo/Wi-Fi e entre destinos."
+set "CTX=!CTX! A classificacao por destino considera tambem rajadas e latencia. Para atribuir perda a um aparelho, compare cabo e Wi-Fi e os diferentes destinos."
 if exist "%LAUDO%\PERDA_PACOTES.csv" (
   for /f "usebackq skip=1 tokens=1,2,3,4,6,7,9,10,11 delims=;" %%a in ("%LAUDO%\PERDA_PACOTES.csv") do (
     set "CTX=!CTX! [destino %%a: %%c/%%b perdidos, %%d por cento, fora de SAT media %%e ms, max %%f ms, classe %%g, erros de envio %%h e DNS %%i]"
@@ -3307,7 +3390,7 @@ if exist "%LAUDO%\SOB_CARGA.csv" (
     if "%%b"=="SOB CARGA [SAT]" if not "%%c"=="0" set "CTX=!CTX! [SAT %%a: %%d/%%c perdidos, media %%e ms, max %%f ms, maior sequencia de perdas %%g]"
   )
 )
-if exist "%LAUDO%\VEREDITO.txt" for /f "usebackq delims=" %%v in ('findstr /b /c:"  RESULTADO .:" /c:"  SCORE .....:" "%LAUDO%\VEREDITO.txt"') do set "CTX=!CTX! %%v"
+
 :: =========================================================
 :: 1) LAUDO AUTOMATICO DA IA (analise do teste)
 :: =========================================================
@@ -3317,9 +3400,9 @@ echo          ANALISE DA IA - LAUDO AUTOMATICO
 echo =====================================================
 echo.
 echo   Analisando o resultado do teste, aguarde...
-> "%TEMP%\ia_ctx.txt" echo(!CTX!
->> "%TEMP%\ia_ctx.txt" echo ###PERGUNTA###
->> "%TEMP%\ia_ctx.txt" echo Analise os dados do teste. Respeite o veredito e a falta de dados. Separe os resultados durante e fora do Speedtest. Descreva os sinais observados, as limitacoes e o proximo teste do tecnico. Nao atribua uma causa sem evidencia.
+set "PERG=Comece pelo veredito e pela nota oficiais se disponiveis. Analise os dados por destino durante e fora do Speedtest. Explique as limitacoes e o proximo teste. Nao atribua uma causa sem evidencia."
+
+
 powershell -NoProfile -ExecutionPolicy Bypass -File "%PIA%" "!IA_KEY!" "%LAUDO%\LAUDO_IA.txt"
 echo.
 echo   -----------------------------------------------------
@@ -3357,10 +3440,10 @@ if not defined PERG goto LOOP_IA
 if /i "!PERG!"=="sair" goto :eof
 set /a "NPERG=%NPERG%+1"
 
-:: grava a pergunta e o contexto num arquivo pro powershell ler (evita problema de aspas)
-> "%TEMP%\ia_ctx.txt" echo(!CTX!
->> "%TEMP%\ia_ctx.txt" echo ###PERGUNTA###
->> "%TEMP%\ia_ctx.txt" echo(!PERG!
+
+
+
+
 
 echo.
 echo   Consultando a IA...
@@ -3664,8 +3747,8 @@ echo Jitter alto = voz picotando, video travando MESMO com boa velocidade.>>"%KB
 echo Vilao classico do ^"minha net e rapida mas trava^".>>"%KB%"
 echo.>>"%KB%"
 echo === 3.3 PERDA DE PACOTES ===>>"%KB%"
-echo - 0%% perfeito ^| ate 1%% normal ^| 1-2.5%% atencao>>"%KB%"
-echo - +2.5%% problema ^| +5%% grave>>"%KB%"
+echo - Perda por alvo: 0%% excelente, acima de 0 ate 0,5%% bom, acima de 0,5 ate 1%% aceitavel.>>"%KB%"
+echo - Acima de 1 ate 2,5%% ruim, acima de 2,5 ate 5%% reprovado, acima de 5 ate 10%% problema detectado, acima de 10%% problema grave.>>"%KB%"
 echo REGRAS DE OURO ^(nao condenar link a toa^):>>"%KB%"
 echo - Perda SO no gateway = LOCAL ^(cabo/Wi-Fi/roteador do cliente^).>>"%KB%"
 echo - Perda so DEPOIS do gateway ^(gateway limpo^) = FORA ^(operadora/rota^),>>"%KB%"
@@ -3972,7 +4055,7 @@ echo SINAL OPTICO Rx:  otimo -8/-20 ^| atencao -21/-24 ^| ruim -25/-27 ^| critic
 echo SINAL WI-FI dBm:  otimo -30/-50 ^| bom -50/-67 ^| fraco -67/-80 ^| ruim ^<-80>>"%KB%"
 echo PING:             otimo 0-30 ^| bom 30-60 ^| aceit 60-100 ^| ruim +100>>"%KB%"
 echo JITTER:           otimo ^<20 ^| bom 20-50 ^| atencao 50-100 ^| ruim +100>>"%KB%"
-echo PERDA:            ok 0-1%% ^| atencao 1-2.5%% ^| problema +2.5%% ^| grave +5%%>>"%KB%"
+echo PERDA: use a tabela por destino do laudo. Exatamente 2,5%% fica na faixa RUIM.>>"%KB%"
 echo SNR WI-FI:        otimo ^>40 ^| bom 25-40 ^| aceit 15-25 ^| ruim ^<15>>"%KB%"
 echo VELOCIDADE:       comparar com plano; testar no cabo; overhead ~10%%.>>"%KB%"
 echo.>>"%KB%"
